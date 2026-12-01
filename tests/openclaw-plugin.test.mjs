@@ -49,12 +49,21 @@ describe("extractTurn", () => {
     expect(extractTurn([user("hi"), toolCall()])).toMatchObject({ user: "hi", assistant: "" });
   });
 
-  it("stores the prompt as typed, without OpenClaw's envelope and runtime context (#117)", () => {
+  it("removes OpenClaw's envelope and runtime context from the prompt (#117)", () => {
     const prompt = "[Wed 2026-11-25 17:03 GMT-3] Without tools: reply with just BRANCHONE.\n\n"
       + "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>\n## Media Generation Tasks\n- tool=image_generate; none\n"
       + "<<<END_OPENCLAW_INTERNAL_CONTEXT>>>";
     expect(extractTurn([user(prompt, 7), assistant("BRANCHONE")]))
       .toMatchObject({ user: "Without tools: reply with just BRANCHONE.", assistant: "BRANCHONE" });
+  });
+
+  it("removes OpenClaw's resumed-session note from the prompt (#117)", () => {
+    const note = "OpenClaw resumed this CLI session after prompt content changed. "
+      + "Follow the current turn's instructions; changed=prompt-tools.";
+    const prompt = `${note}\n\n[Mon 2026-11-30 21:15 GMT-3] Without tools: reply with just the word MOVEDTWO.`;
+    expect(extractTurn([user(prompt, 8), assistant("MOVEDTWO")]))
+      .toMatchObject({ user: "Without tools: reply with just the word MOVEDTWO.", assistant: "MOVEDTWO" });
+    expect(extractTurn([user("earlier prompt", 7), user(note, 8), assistant("answer")])).toBeNull();
   });
 
   it("stores nothing when the last user message is only runtime context", () => {

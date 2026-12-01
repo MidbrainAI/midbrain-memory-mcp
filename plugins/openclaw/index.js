@@ -55,10 +55,10 @@ export function messageText(message) {
 /**
  * The current turn from an `agent_end` history: the last user message with
  * text, and the last assistant message with text after it (tool-call steps
- * in between carry no text). The prompt is stored as typed, without
- * OpenClaw's time envelope and runtime context (#117). Returns null when
- * there is no user prompt, or when the last one is only runtime context: what
- * follows it does not answer an earlier prompt.
+ * in between carry no text). The known text OpenClaw adds to the prompt is
+ * removed (#117, common.mjs). Returns null when there is no user prompt, or
+ * when the last one is only text OpenClaw added: what follows it does not
+ * answer an earlier prompt.
  */
 export function extractTurn(messages) {
   if (!Array.isArray(messages)) return null;

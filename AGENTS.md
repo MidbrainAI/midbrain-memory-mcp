@@ -753,6 +753,7 @@ Vitest tests live in `tests/`.
 | `tests/cursor-hooks.test.mjs` | `plugins/cursor/*.mjs` |
 | `tests/client-openclaw.test.mjs` | `shared/clients/openclaw.mjs` |
 | `tests/openclaw-plugin.test.mjs` | `plugins/openclaw/index.js` |
+| `tests/openclaw-common.test.mjs` | `plugins/openclaw/common.mjs` |
 | `tests/client-prime-agent.test.mjs` | `shared/clients/prime-agent.mjs` |
 | `tests/prime-agent-capture.test.mjs` | `plugins/prime-agent/` |
 | `tests/client-registry.test.mjs` | `shared/clients/registry.mjs` |

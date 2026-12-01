@@ -18,7 +18,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 
 import { openclawStateDir } from "../../clients/openclaw.mjs";
-import { openclawTypedText } from "../../openclaw-text.mjs";
+import { openclawTypedText } from "../../../plugins/openclaw/common.mjs";
 import {
   databaseSource, isSymlink, loadSqlite, parseDatabaseSource, regularFiles, subdirectories, validTimestamp, withReadOnlyDatabase,
 } from "./common.mjs";
