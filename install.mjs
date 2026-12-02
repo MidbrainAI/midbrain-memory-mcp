@@ -596,7 +596,12 @@ export async function runSelfRepair({
   } catch {
     return { skipped: false, kind: 'unknown', blocked: true };
   }
-  if (prepared.otherNanoClawProvider) return { skipped: true, kind: prepared.kind };
+  if (prepared.otherNanoClawProvider) {
+    // Hook repair is skipped, but saves that failed earlier still go out: this
+    // drain is their only retry, and it writes no config.
+    await flushEpisodicCache();
+    return { skipped: true, kind: prepared.kind };
+  }
   if (prepared.skipped) {
     console.error(
       `[midbrain] self-repair skipped: running from ${prepared.kind} (${prepared.path}); ` +
@@ -646,8 +651,9 @@ export async function prepareCaptureClientMigration({
     // The steps below prepare Claude Code's hooks; failing them would stop the
     // server and take the memory tools away from the group. Self-repair is
     // skipped too: it would install or rewrite other clients' capture in a
-    // container MidBrain did not set up for them.
-    console.error('[midbrain] NanoClaw group does not run the Claude provider: hook preparation and self-repair skipped');
+    // container MidBrain did not set up for them. runSelfRepair still drains
+    // the offline cache, which writes no config.
+    console.error('[midbrain] NanoClaw group does not run the Claude provider: hook preparation and self-repair skipped; cached saves are still retried');
     return { skipped: true, otherNanoClawProvider: true, owned: false, kind: ctx.kind, path: ctx.path };
   }
 

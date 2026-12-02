@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "fs/promises";
+import { createHash } from "node:crypto";
 import path from "path";
 import { pathToFileURL } from "node:url";
 
@@ -26,6 +27,7 @@ import { installShim, stableShimPath, shellQuote } from "../shared/clients/shim.
 import { MidbrainApi } from "../shared/midbrain-api.mjs";
 import { PKG_VERSION } from "../shared/clients/utils.mjs";
 import { establishSpoolBinding } from "../shared/claude-spool.mjs";
+import { appendToCache, hasCachedEntries } from "../shared/episodic-cache.mjs";
 
 const IS_WIN = process.platform === "win32";
 
@@ -1407,7 +1409,7 @@ describe("Issue #104 — NanoClaw provider at server start", () => {
     await expect(fs.access(markerPath())).rejects.toThrow();
   });
 
-  it("skips self-repair in a group on another provider, so it installs and rewrites no client's capture", async () => {
+  it("skips self-repair in a group on another provider with an empty offline cache, so it installs and rewrites no client's capture", async () => {
     await seedGroup("codex", { claudeHooks: false });
     // A provider's own config in the container: self-repair would copy the
     // OpenCode plugin into it, or rewrite Codex hooks to a shim path that does
@@ -1423,6 +1425,37 @@ describe("Issue #104 — NanoClaw provider at server start", () => {
     // Not the generic skip, whose advice to run `install` does not apply here.
     expect(stderrText()).not.toContain("self-repair skipped: running from");
   });
+
+  for (const provider of ["codex", "opencode"]) {
+    it(`still retries saves that failed earlier in a group on ${provider}, and changes no client's config`, async () => {
+      await seedGroup(provider, { claudeHooks: false });
+      await fs.mkdir(path.dirname(env.paths.opencodeConfig), { recursive: true });
+      await fs.writeFile(env.paths.opencodeConfig, "{}\n");
+      const scope = createHash("sha256").update(`https://memory.midbrain.ai\0${TEST_KEY}`).digest("hex");
+      appendToCache({ text: "queued while offline", role: "user", memory_metadata: { client: provider } }, scope);
+      process.env.MIDBRAIN_CACHE_POST_SPACING_MS = "0";
+      const posts = [];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, opts = {}) => {
+        if (opts.method === "POST" && String(url).endsWith("/memories/episodic")) posts.push(JSON.parse(opts.body));
+        return { ok: true, status: 201, headers: new Map(), text: async () => "", json: async () => ({}) };
+      });
+      const isCache = (change) => change.path.includes("midbrain-episodic-cache");
+      const before = await snapshotTree(env.home);
+
+      try {
+        const result = await runSelfRepair({ ...NPX_CTX, nanoclawConfigPath: containerConfigPath() });
+
+        expect(result).toEqual({ skipped: true, kind: NPX_CTX.context.kind });
+        expect(posts.map((p) => p.text)).toEqual(["queued while offline"]);
+        expect(hasCachedEntries(scope)).toBe(false);
+        expect(diffSnapshots(before, await snapshotTree(env.home)).filter((c) => !isCache(c))).toEqual([]);
+        await expect(fs.access(markerPath())).rejects.toThrow();
+      } finally {
+        fetchSpy.mockRestore();
+        delete process.env.MIDBRAIN_CACHE_POST_SPACING_MS;
+      }
+    });
+  }
 
   for (const provider of [undefined, "claude", "Claude"]) {
     it(`still prepares Claude Code hooks before readiness when provider is ${JSON.stringify(provider)}`, async () => {

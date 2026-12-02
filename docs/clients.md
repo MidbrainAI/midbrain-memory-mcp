@@ -19,7 +19,7 @@ Last reviewed: 2026-10-16 (v0.4.10, plus PR #98); NanoClaw rows 2026-11-25 (#104
 | OpenClaw | Yes | Yes (`agent_end`) | Yes (`agent_end`) | No | No | Yes: `appendSystemContext`, once per session | No | Yes: plugin file copy |
 | Prime Agent | Yes, from the Python REPL | Yes (skill watcher) | Yes (skill watcher) | Yes (skill watcher) | No | **No** (see [open gaps](#open-gaps)) | No | Yes: skill files and `prime-agent-hook` shim |
 | NanoClaw, Claude provider | Yes | Yes (Claude Code hooks) | Yes (Claude Code hooks) | No | No | Yes: `SessionStart` context | Yes | Yes |
-| NanoClaw, other providers | Yes | Through that provider's hooks, labeled with the provider's name | Same | Same | Same | Codex provider: yes, when the `SessionStart` hook is installed | — | **No**: self-repair is skipped there, so it changes no provider's hooks (#104) |
+| NanoClaw, other providers | Yes | Through that provider's hooks, labeled with the provider's name | Same | Same | Same | Codex provider: yes, when the `SessionStart` hook is installed | — | **No**: self-repair is skipped there, so it changes no provider's hooks (#104); saves that failed earlier are still retried |
 
 "PK injection" is the legacy procedural-knowledge injection. It is off unless
 `MIDBRAIN_ENABLE_PK_INJECTION=1` is set.
