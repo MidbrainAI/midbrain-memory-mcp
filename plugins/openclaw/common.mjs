@@ -17,13 +17,16 @@
 // OpenClaw's inbound envelope: "[Mon 2026-10-05 09:00 ...] text".
 const TIMESTAMP_ENVELOPE = /^\[[^\]\n]*\d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\]\s*/;
 
-// A delimited block: each delimiter on its own line, as OpenClaw writes it. A
-// block with no end line runs to the end of the text, and an end line left
-// over is removed, as OpenClaw strips them. Not handled (OpenClaw does not
-// write them today): nested blocks, and the legacy "OpenClaw runtime context
-// (internal):" format.
+// A delimited block: each delimiter on its own line, as OpenClaw writes it
+// (buildRuntimeContextMessageContent always writes both). Only a complete block
+// is removed: a begin line without an end line is the user's text (pasted code,
+// for example), so it and everything after it stay. OpenClaw's own cleanup drops
+// the rest of the text there because it hides context; this keeps what the user
+// wrote. An end line left over is removed, as OpenClaw strips them. Not handled
+// (OpenClaw does not write them today): nested blocks, and the legacy "OpenClaw
+// runtime context (internal):" format.
 const INTERNAL_CONTEXT_BLOCK =
-  /(?:^|\r?\n)[ \t]*<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>[ \t]*(?:\r?\n(?:[\s\S]*?\r?\n)?[ \t]*<<<END_OPENCLAW_INTERNAL_CONTEXT>>>[ \t]*(?=\r?\n|$)|(?:\r?\n[\s\S]*)?$)/g;
+  /(?:^|\r?\n)[ \t]*<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>[ \t]*\r?\n(?:[\s\S]*?\r?\n)?[ \t]*<<<END_OPENCLAW_INTERNAL_CONTEXT>>>[ \t]*(?=\r?\n|$)/g;
 const LEFTOVER_END = /(?:^|\r?\n)[ \t]*<<<END_OPENCLAW_INTERNAL_CONTEXT>>>[ \t]*(?=\r?\n|$)/g;
 
 // The three notes OpenClaw writes (its CLI_SESSION_DRIFT_NOTE_PREFIXES), each

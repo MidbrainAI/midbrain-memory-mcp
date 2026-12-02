@@ -45,8 +45,18 @@ describe("openclawTypedText", () => {
     expect(openclawTypedText(`typed text\n${END}`)).toBe("typed text");
   });
 
-  it("drops a block with no end line to the end of the text, as OpenClaw does", () => {
-    expect(openclawTypedText(`hello\n${BEGIN}\nunfinished context`)).toBe("hello");
+  it("keeps a begin line without an end line and everything after it: OpenClaw always writes both", () => {
+    expect(openclawTypedText(`hello\n${BEGIN}\nunfinished context`)).toBe(`hello\n${BEGIN}\nunfinished context`);
+  });
+
+  it("keeps pasted code that contains a begin marker on its own line", () => {
+    const pasted = `Why does this parser stop here?\n\nconst marker = [\n${BEGIN}\n];\nparse(marker);`;
+    expect(openclawTypedText(pasted)).toBe(pasted);
+  });
+
+  it("removes a complete block and keeps a later begin line without an end line", () => {
+    expect(openclawTypedText(`${BEGIN}\nruntime\n${END}\nsee this:\n${BEGIN}\nmore`))
+      .toBe(`see this:\n${BEGIN}\nmore`);
   });
 
   it("returns empty text for a message that is only runtime context", () => {
