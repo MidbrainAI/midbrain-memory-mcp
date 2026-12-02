@@ -473,12 +473,25 @@ keep its MCP entry:
 | Hermes | The `pre_llm_call` and `post_llm_call` hooks that call `~/.midbrain/bin/hermes-hook` in the active `config.yaml` |
 | Cursor | Every hook in `~/.cursor/hooks.json` that calls `~/.midbrain/bin/cursor-hook` |
 | OpenClaw | `plugins.load.paths` item and `plugins.entries.midbrain-memory` in `openclaw.json`, then `~/.config/openclaw/midbrain-plugin/` |
-| Prime Agent | `~/.prime/agent/skills/midbrain-memory/` (or set `MIDBRAIN_PRIME_CAPTURE=0`) |
+| Prime Agent | `~/.prime/agent/skills/midbrain-memory/` (or set `MIDBRAIN_PRIME_CAPTURE=0`), then stop the running watchers (below) |
 | NanoClaw | Not supported: see below |
 | OpenCode | No separate switch: the plugin does capture, and automatic repair copies it back (see below) |
 
 Remove all of a client's MidBrain hooks at once. Automatic repair leaves a
 client with none alone, but re-adds the full set when only some remain.
+
+Prime Agent's change applies only to sessions that start afterwards. A
+capture watcher already running keeps reading every session log, new sessions
+included, until the Prime Agent process that started it exits, then makes one
+last pass. To stop it now, after removing the skill or setting
+`MIDBRAIN_PRIME_CAPTURE=0`:
+
+1. Stop the running watchers: `pkill -f "hook prime-agent watch"` (check with
+   `pgrep -fl "hook prime-agent watch"`). Stopped this way, a watcher makes no
+   last pass.
+2. If you used `MIDBRAIN_PRIME_CAPTURE=0`, end every Prime Agent session,
+   background sessions included, and start Prime Agent again from a shell where
+   the variable is set: a session only reads it when it starts.
 
 NanoClaw has no way to stop capture and keep search. While the group's
 `midbrain-memory` MCP entry is in place, the MCP server checks the group's
@@ -828,7 +841,8 @@ Troubleshooting:
 - To remove MidBrain from Prime Agent, delete the `midbrain-memory` entry from
   `settings.json` (or run `prime-agent mcp remove midbrain-memory`), then delete
   `~/.prime/agent/skills/midbrain-memory/` and the MidBrain block in
-  `~/.prime/agent/AGENTS.md`.
+  `~/.prime/agent/AGENTS.md`, and stop the running watchers (see
+  [Stop Capture or Remove MidBrain](#stop-capture-or-remove-midbrain)).
 
 ### NanoClaw
 
