@@ -6,7 +6,8 @@
  *
  * Stdin JSON: { prompt: "...", session_id, cwd, ... }
  * Prompts Claude Code delivers itself (task notifications, subagent reports,
- * messages from other sessions) are not captured; scheduled prompts are.
+ * messages from other sessions or the coordinator) are saved with role "tool",
+ * not as the user's; scheduled prompts look typed and are saved as "user".
  * Cursor also runs this hook (Third-Party Imports) with its own payload; that
  * run is skipped when the MidBrain Cursor hooks capture the turn (#100).
  * session_id and cwd are forwarded into episodic memory_metadata for scoping.
@@ -31,17 +32,28 @@ import { formatPkContext, isPkInjectionEnabled } from "../../shared/pk-inject.mj
 
 // UserPromptSubmit also runs on messages Claude Code delivers itself (#125):
 // a background task's result, a background subagent's report, a message from
-// another session. Each arrives wrapped in its own tag; none was typed. A
-// prompt someone types or pastes starting with one of these tags is skipped too.
-const DELIVERED_BY_CLAUDE_CODE = /^\s*<(?:task-notification|agent-message|cross-session-message)[\s>]/;
+// another session or from the coordinator of a subagent. The hook input has no
+// field for this, so the text is matched: each starts with its tag, sometimes
+// after a sentence Claude Code adds (the transcript stores peer messages with
+// it). They are saved with role "tool": nobody typed them, so they must not
+// start a dream as the user's words, and Claude's reply keeps what it answered.
+// A prompt someone types or pastes starting with one of these is saved as
+// "tool" too.
+const SELF_SENT_PREFIX = /^\s*(Another Claude session|The coordinator) sent a message(?: while you were working)?:\s*/;
+const SELF_SENT_TAG = /^\s*<(task-notification|agent-message|cross-session-message)[\s>]/;
+
+/** The kind of message Claude Code delivered itself, or null for a typed prompt. */
+function selfSentPromptSource(prompt) {
+  const prefix = SELF_SENT_PREFIX.exec(prompt);
+  const tag = SELF_SENT_TAG.exec(prefix ? prompt.slice(prefix[0].length) : prompt);
+  if (tag) return tag[1];
+  if (!prefix) return null;
+  return prefix[1] === "The coordinator" ? "coordinator-message" : "cross-session-message";
+}
 
 async function captureUser() {
   const input = await readStdinJSON();
   if (!input?.prompt) return;
-  if (DELIVERED_BY_CLAUDE_CODE.test(input.prompt)) {
-    log.debug("NOT TYPED: prompt delivered by Claude Code, not captured");
-    return;
-  }
   if (await cursorCapturesTurn(input)) {
     log.debug("CURSOR HOST: prompt left to the MidBrain Cursor hooks");
     return;
@@ -53,6 +65,12 @@ async function captureUser() {
     cwd: input.cwd,
     sessionId: input.session_id,
   });
+  const promptSource = selfSentPromptSource(input.prompt);
+  const role = promptSource ? "tool" : "user";
+  if (promptSource) {
+    metadata.prompt_source = promptSource;
+    log.debug(`NOT TYPED: ${promptSource} saved with role tool`);
+  }
 
   let api;
   try {
@@ -66,16 +84,17 @@ async function captureUser() {
     // recovers it, instead of dropping it.
     if (client === "nanoclaw" && isNoKeyError(error) && appendToSpool({
       text: input.prompt,
-      role: "user",
+      role,
       memory_metadata: metadata,
     })) log.warn("NO KEY — spooling for recovery");
     return;
   }
 
   // Episodic capture must complete before default-off exits.
-  await api.storeEpisodic(input.prompt, "user", log, metadata);
+  await api.storeEpisodic(input.prompt, role, log, metadata);
 
-  if (!isPkInjectionEnabled()) return;
+  // Procedural context answers what the user asked, not a delivered message.
+  if (promptSource || !isPkInjectionEnabled()) return;
 
   // Opt-in legacy PK injection — 2s timeout inside searchProcedural.
   const entries = await api.searchProcedural({ query: input.prompt, excludeIds: [] });

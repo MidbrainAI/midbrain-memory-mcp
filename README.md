@@ -715,11 +715,15 @@ cache cleans, and Node upgrades.
 
 Claude Code also runs `UserPromptSubmit` on messages it delivers itself: a
 background task's result, a background subagent's report, a message from
-another session. The `user` hook does not save these, since nobody typed them
-(nor a prompt you type or paste that starts with one of their tags:
-`<task-notification>`, `<agent-message`, `<cross-session-message`). Claude's
-reply to them is saved. A scheduled prompt (`/loop`, a scheduled task) is saved
-as a user prompt: the hook input does not say it was scheduled.
+another session or from a subagent's coordinator. The `user` hook saves these
+with role `tool` and `memory_metadata.prompt_source` (`task-notification`,
+`agent-message`, `cross-session-message` or `coordinator-message`), not as your
+prompt: they stay searchable next to Claude's reply but never start
+consolidation as your words. The hook input does not say where a prompt came
+from, so they are recognized by how they start: one of these tags, or the
+sentence Claude Code puts before peer and coordinator messages. A prompt you
+type or paste that starts the same way is saved as `tool` too. A scheduled
+prompt (`/loop`, a scheduled task) looks typed and is saved as yours.
 
 **Codex**: `~/.codex/config.toml` (global) or
 `<project>/.codex/config.toml` (per-project):
