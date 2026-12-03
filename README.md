@@ -679,7 +679,14 @@ What is captured: the plugin listens on OpenClaw's typed `agent_end` hook.
 `agent_end` carries the whole session history, so the plugin stores only the
 newest user message and the final assistant text after it, once per session
 turn. It skips failed runs, empty histories (incognito), and cron/heartbeat
-triggers; it captures runs with trigger `user` or no trigger.
+triggers; it captures runs with trigger `user` or no trigger. `agent_end` gives
+the prompt OpenClaw prepared for the model. Before storing it, the plugin
+removes three things OpenClaw adds: the time envelope (`[Wed 2026-11-25 17:00
+GMT-3] ...`), internal runtime context (complete
+`<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>` ... `<<<END_OPENCLAW_INTERNAL_CONTEXT>>>`
+blocks; a begin line without an end line is kept with everything after it), and the note about a resumed CLI session whose system prompt or tools
+changed. The history import uses the same cleanup. Other added text, such as
+text from another plugin, can still be stored.
 
 The same plugin also listens on `before_prompt_build`. On user-triggered runs
 it returns the persona and profile as `appendSystemContext`, so OpenClaw
@@ -846,11 +853,15 @@ Troubleshooting:
 
 ### NanoClaw
 
-NanoClaw runs Claude Code inside Docker containers. MidBrain integrates via
-NanoClaw's skill system. The installer copies a `/add-midbrain` skill that
-handles group-scoped MCP and capture setup. It also synchronizes the proactive
-rules into NanoClaw's shared `container/CLAUDE.md` and every existing group's
-writable `CLAUDE.local.md`, without editing composed `CLAUDE.md` artifacts.
+NanoClaw runs an agent inside Docker containers: Claude Code by default (its
+`claude` provider, also used for Ollama), or another provider per group.
+`/add-midbrain` sets up capture for the Claude provider. In a group on another
+provider (Codex, OpenCode) the memory tools still work, but MidBrain does not
+set up capture there (#104). MidBrain integrates via NanoClaw's skill system.
+The installer copies a `/add-midbrain` skill that handles group-scoped MCP and
+capture setup. It also synchronizes the proactive rules into NanoClaw's shared
+`container/CLAUDE.md` and every existing group's writable `CLAUDE.local.md`,
+without editing composed `CLAUDE.md` artifacts.
 
 **Install the skill:**
 
@@ -1173,6 +1184,18 @@ session, into `~/.claude/settings.json`. The hooks call a stable local shim
 The shim resolves `npx -y midbrain-memory-mcp@latest hook claude <role>`, so
 the hook command in `settings.json` stays stable across package updates, npm
 cache cleans, and Node upgrades.
+
+Claude Code also runs `UserPromptSubmit` on messages it delivers itself: a
+background task's result, a background subagent's report, a message from
+another session or from a subagent's coordinator. The `user` hook saves these
+with role `tool` and `memory_metadata.prompt_source` (`task-notification`,
+`agent-message`, `cross-session-message` or `coordinator-message`), not as your
+prompt: they stay searchable next to Claude's reply but never start
+consolidation as your words. The hook input does not say where a prompt came
+from, so they are recognized by how they start: one of these tags, or the
+sentence Claude Code puts before peer and coordinator messages. A prompt you
+type or paste that starts the same way is saved as `tool` too. A scheduled
+prompt (`/loop`, a scheduled task) looks typed and is saved as yours.
 
 **Codex**: `~/.codex/config.toml` (global) or
 `<project>/.codex/config.toml` (per-project):
