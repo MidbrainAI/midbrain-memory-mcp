@@ -336,9 +336,38 @@ describe("OpenCode plugin freshness", () => {
 
   it("treats a plugins dir with neither plugin nor marker as fresh, so self-repair installs nothing (#133)", async () => {
     existsFor();
+    readFileReturns({ [PATHS.opencodeConfig]: JSON.stringify({ mcp: { other: { type: "local" } } }) });
 
     await expect(oc.isFresh()).resolves.toBe(true);
-    expect(mocks.readFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", async (filePath) => { throw fileError("ENOENT", filePath); }],
+    ["unreadable", async (filePath) => { throw fileError("EACCES", filePath); }],
+    ["invalid", async () => "{ mcp: "],
+  ])("treats a %s config with no plugin files as fresh (#133)", async (_label, readFile) => {
+    existsFor();
+    mocks.readFile.mockImplementation(readFile);
+
+    await expect(oc.isFresh()).resolves.toBe(true);
+  });
+
+  it.each([
+    ["disabled", { type: "local", enabled: false }],
+    ["remote", { type: "remote", url: "https://memory.midbrain.ai/api/mcp" }],
+    ["--dev", { type: "local", environment: { MIDBRAIN_DEV: "1" } }],
+  ])("treats a %s MCP entry with no plugin files as fresh: self-repair does not restore it", async (_label, entry) => {
+    existsFor();
+    readFileReturns({ [PATHS.opencodeConfig]: JSON.stringify({ mcp: { [MCP_KEY]: entry } }) });
+
+    await expect(oc.isFresh()).resolves.toBe(true);
+  });
+
+  it("treats lost plugin files as not fresh while the MCP server is still configured", async () => {
+    existsFor();
+    readFileReturns({ [PATHS.opencodeConfig]: JSON.stringify({ mcp: { [MCP_KEY]: { type: "local" } } }) });
+
+    await expect(oc.isFresh()).resolves.toBe(false);
   });
 
   it("treats an install with the plugin but no marker (older releases) as not fresh", async () => {
