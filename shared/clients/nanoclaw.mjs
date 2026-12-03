@@ -95,12 +95,16 @@ export class NanoClaw extends BaseClient {
   async installProject(_projectDir, _opts) { return []; }
   projectConfigFiles(_projectDir) { return []; }
 
-  /** NanoClaw skill freshness is based on packaged skill content. */
+  /**
+   * NanoClaw skill freshness is based on packaged skill content. A missing
+   * skill means MidBrain was never set up here (or the user removed it):
+   * self-repair never installs it (#133).
+   */
   async isFresh() {
     const root = resolveNanoClawRoot();
     if (!root) return true; // not installed = nothing to repair
     const installed = skillFile(root);
-    if (!existsSync(installed)) return false;
+    if (!existsSync(installed)) return true;
     try {
       const [source, current] = await Promise.all([
         fs.readFile(SKILL_SRC, 'utf8'),

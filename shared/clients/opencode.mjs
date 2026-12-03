@@ -323,11 +323,16 @@ export class OpenCode extends BaseClient {
    * Dev state is pinned in both directions (AC-14): a dev-flagged marker is
    * never judged stale, and a dev instance never judges canonical state stale
    * (it must not auto-propagate its checkout bytes).
+   * Never set up (no plugin, no marker) counts as fresh: self-repair fixes an
+   * install, it never creates one (#133). Every release copied PLUGIN_FILE,
+   * so an old install without a marker is still repaired.
    */
   async isFresh() {
     try {
       if (isDevInstance()) return true;
-      const markerPath = path.join(pluginsDir(), MARKER_FILE);
+      const pd = pluginsDir();
+      if (!existsSync(path.join(pd, PLUGIN_FILE)) && !existsSync(path.join(pd, MARKER_FILE))) return true;
+      const markerPath = path.join(pd, MARKER_FILE);
       const raw = await fs.readFile(markerPath, 'utf8');
       if (isDevMarkerValue(raw)) return true;
       if (raw.trim() !== MARKER_VALUE) return false;

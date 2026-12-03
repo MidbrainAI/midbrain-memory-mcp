@@ -329,7 +329,24 @@ describe("OpenCode.installGlobal", () => {
 
 describe("OpenCode plugin freshness", () => {
   const oc = new OpenCode();
-  beforeEach(resetMocks);
+  beforeEach(() => {
+    resetMocks();
+    existsFor(PATHS.opencodeMarker, PATHS.opencodePlugin); // MidBrain set up here
+  });
+
+  it("treats a plugins dir with neither plugin nor marker as fresh, so self-repair installs nothing (#133)", async () => {
+    existsFor();
+
+    await expect(oc.isFresh()).resolves.toBe(true);
+    expect(mocks.readFile).not.toHaveBeenCalled();
+  });
+
+  it("treats an install with the plugin but no marker (older releases) as not fresh", async () => {
+    existsFor(PATHS.opencodePlugin);
+    mocks.readFile.mockImplementation(async (filePath) => { throw fileError("ENOENT", filePath); });
+
+    await expect(oc.isFresh()).resolves.toBe(false);
+  });
 
   it("treats matching marker but stale installed plugin content as not fresh", async () => {
     const repoPlugin = "/repo/plugin";
