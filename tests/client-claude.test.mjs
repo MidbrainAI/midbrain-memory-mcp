@@ -364,8 +364,9 @@ describe("Claude capture-user hook wrapper", () => {
     fsSync.writeFileSync(file, `
       import fs from "node:fs";
 
-      globalThis.fetch = async (url) => {
+      globalThis.fetch = async (url, opts = {}) => {
         const text = String(url);
+        if (process.env.MB_TEST_FETCH_LOG) fs.appendFileSync(process.env.MB_TEST_FETCH_LOG, JSON.stringify({ url: text, body: opts.body ?? null }) + "\\n");
         if (${JSON.stringify(mode)} === "throw") throw new Error("network down");
         if (${JSON.stringify(mode)} === "delayed-store" && text.includes("/memories/episodic")) {
           return new Promise((resolve) => {
@@ -411,6 +412,51 @@ describe("Claude capture-user hook wrapper", () => {
     fsSync.rmSync(loaded.dir, { recursive: true, force: true });
     return result;
   }
+
+  /** Every MidBrain request the hook made: its URL and, for a POST, its JSON body. */
+  function requests(input, opts = {}) {
+    const home = tempHomeWithKey();
+    const fetchLog = path.join(home, "fetch.log");
+    const result = runHook(input, { ...opts, home, extraEnv: { ...opts.extraEnv, MB_TEST_FETCH_LOG: fetchLog } });
+    const lines = fsSync.existsSync(fetchLog) ? fsSync.readFileSync(fetchLog, "utf8").trim().split("\n") : [];
+    fsSync.rmSync(home, { recursive: true, force: true });
+    expect(result.status).toBe(0);
+    return lines.map((line) => JSON.parse(line)).map(({ url, body }) => ({ url, body: body && JSON.parse(body) }));
+  }
+
+  const saves = (reqs) => reqs.filter(({ url }) => url.includes("/memories/episodic")).map(({ body }) => body);
+
+  // Prompt shapes Claude Code passed to UserPromptSubmit (2.1.332, #125), and the
+  // sentence the transcript adds before peer and coordinator messages (2.1.329-2.1.332).
+  it.each([
+    ["a background task's result", "<task-notification>\n<task-id>bcbqw72ba</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<status>completed</status>\n</task-notification>", "task-notification"],
+    ["a background subagent's report", "<agent-message from=\"a1d6ef6beb8fd8296\">\n[Subagent hand-back] SUBDONE\n</agent-message>", "agent-message"],
+    ["a message from another session", "<cross-session-message from=\"uds:/tmp/cc-socks/715.sock\">\nReply with just PEERPING.\n</cross-session-message>", "cross-session-message"],
+    ["a background task's result after leading whitespace", "\n<task-notification>\n<task-id>b1</task-id>\n</task-notification>", "task-notification"],
+    ["a subagent's report after Claude Code's sentence", "Another Claude session sent a message:\n<agent-message from=\"a1\">\nDONE\n</agent-message>", "agent-message"],
+    ["a coordinator's message to a subagent", "The coordinator sent a message while you were working:\nAlso check the README.", "coordinator-message"],
+  ])("saves %s with role tool, not as the user's, and searches no procedural context", (_label, prompt, source) => {
+    const reqs = requests({ prompt, cwd: "/repo", session_id: "s1" }, {
+      mode: "match", extraEnv: { MIDBRAIN_ENABLE_PK_INJECTION: "1" },
+    });
+    expect(saves(reqs)).toEqual([{
+      text: prompt,
+      role: "tool",
+      memory_metadata: expect.objectContaining({ session_id: "s1", prompt_source: source }),
+    }]);
+    expect(reqs.filter(({ url }) => url.includes("/search/procedural"))).toEqual([]);
+  });
+
+  it.each([
+    ["a typed prompt", "Reply with just ONE"],
+    ["a typed prompt that quotes a tag later on", "What does <task-notification> mean in my log?"],
+    ["a typed prompt that starts with a lookalike tag", "<task-notifications> is my element name"],
+    ["a typed prompt that mentions the coordinator", "The coordinator said we ship today"],
+  ])("still saves %s as the user's", (_label, prompt) => {
+    const [save] = saves(requests({ prompt, cwd: "/repo", session_id: "s1" }));
+    expect(save.role).toBe("user");
+    expect(save.memory_metadata).not.toHaveProperty("prompt_source");
+  });
 
   it("emits no stdout and skips procedural injection by default", () => {
     const result = runHook({ prompt: "workflow please", cwd: "/repo" }, { mode: "match" });
