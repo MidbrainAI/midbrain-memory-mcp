@@ -1,3 +1,18 @@
+## [0.5.3](https://github.com/MidbrainAI/midbrain-memory-mcp/compare/npm-v0.5.2...npm-v0.5.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **capture:** keep the start of a turn the API would refuse as too long ([#125](https://github.com/MidbrainAI/midbrain-memory-mcp/issues/125)) ([9af7be8](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/9af7be89749a93b9a9433146cfbcda24f717a45a))
+* **claude-code:** do not save prompts Claude Code delivers itself as the user's ([181916b](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/181916b5030f7271a41724b731620f9e5da35a50))
+* **claude-code:** save prompts Claude Code delivers itself with role tool ([a91fccb](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/a91fccbccc33e522e97cabca4e76448fce6bcb72))
+* **deps:** upgrade vulnerable production dependencies ([38cae35](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/38cae357e36ea51f492f1ee01ac33f0b169431c7))
+* **nanoclaw:** retry cached saves in a group on another provider ([678514d](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/678514de5042d00a1d5f46ca98636b6e16c46457))
+* **nanoclaw:** start the MCP server in a group on another provider than Claude ([#104](https://github.com/MidbrainAI/midbrain-memory-mcp/issues/104)) ([f19b010](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/f19b010540b269d0c8baadbeb8d5161f057675bb))
+* **openclaw:** keep a runtime context begin line that has no end line ([695cf63](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/695cf637576f410f2229142d576a5fc565462276))
+* **openclaw:** remove the resumed-session note from captured prompts ([33c4517](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/33c45177545759885bef7d5cfe68aef9a49cd44d))
+* **openclaw:** store the prompt as typed in live capture ([f7d2f83](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/f7d2f83f786ba66311bcf542419b96e9c37263e9))
+
 ## [0.5.2](https://github.com/MidbrainAI/midbrain-memory-mcp/compare/npm-v0.5.1...npm-v0.5.2) (2026-11-27)
 
 
