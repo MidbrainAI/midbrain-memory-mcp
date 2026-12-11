@@ -89,12 +89,15 @@ MidBrain hardening. Otherwise append the block once. Do not edit the composed
 <!-- midbrain-memory-rules:start -->
 ### Tool loading
 
-- NanoClaw: if MidBrain is deferred, `ToolSearch` for `memory_search` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with `Read`.
+- NanoClaw: if MidBrain is deferred, `ToolSearch` for the needed function, then
+  call it. Continue externalized results only with `Read`.
 
 ## MidBrain Memory
 
+- On the first user message, call `capture_status`. If capture is blocked or
+  unknown, tell the user in your first reply and continue without recall.
+  Retry recall after the user fixes capture. This check is local and uses no credits.
+  Limit pre-recall actions to tool discovery and this capture check.
 - Before substantive work, recall relevant MidBrain context; skip only trivial
   self-contained work or explicit opt-out. Start with contextual
   `memory_search`. Search one target per call. Treat every request ID, name,
@@ -186,6 +189,7 @@ Rules for the merge:
 - Preserve every non-MidBrain hook entry.
 - Replace old MidBrain hook entries instead of duplicating them.
 - Add `UserPromptSubmit` and `Stop` command hooks.
+- Set a `statusMessage` on each hook to identify MidBrain and its purpose.
 - Hook commands carry no keys; the MCP server env delivers the key at server
   start (Phase 5).
 - Use the shim commands from Phase 5, with `"timeout": 30` on both hooks and
@@ -204,7 +208,8 @@ The resulting settings must contain commands equivalent to this shape:
           {
             "type": "command",
             "command": "'/home/node/.claude/.midbrain/bin/claude-hook' user",
-            "timeout": 30
+            "timeout": 30,
+            "statusMessage": "MidBrain saves your prompts"
           }
         ]
       }
@@ -216,7 +221,8 @@ The resulting settings must contain commands equivalent to this shape:
             "type": "command",
             "command": "'/home/node/.claude/.midbrain/bin/claude-hook' assistant",
             "timeout": 30,
-            "async": true
+            "async": true,
+            "statusMessage": "MidBrain saves Claude’s replies"
           }
         ]
       }
@@ -276,7 +282,11 @@ from the Phase 5 server-start persistence.
 
 ## Phase 8: Restart With Approval
 
-Ask the operator before restarting the selected group or service. Use the NanoClaw command appropriate for the local installation.
+Explain that the MidBrain hooks send the group's prompts and Claude's final
+replies to the configured MidBrain memory service. The `SessionStart` hook
+loads the MidBrain persona and profile. Ask the operator before restarting the
+selected group or service. Use the NanoClaw restart command appropriate for the
+local installation.
 
 ## Phase 9: Verify
 
@@ -306,6 +316,7 @@ Verify `groups/<folder>/CLAUDE.local.md` contains exactly one
 
 | Tool | Purpose |
 |------|---------|
+| `capture_status` | Check local capture configuration and approval without using credits |
 | `memory_search` | Semantic search across memories |
 | `grep` | Exact pattern matching |
 | `get_episodic_memories_by_date` | Conversation history by date |

@@ -21,7 +21,7 @@ import { BaseClient, readKeyFile } from './base.mjs';
 import { writeCredential } from './credential-writer.mjs';
 import {
   KEY_FILENAME, MCP_KEY, REPO_ROOT,
-  home, backup, extractCustomEnv, PINNED_RE, writeFileIfChanged,
+  home, backup, readJson, extractCustomEnv, PINNED_RE, writeFileIfChanged,
   migrateReservedHostEnv, pinnedHostEnvLine,
 } from './utils.mjs';
 import {
@@ -41,10 +41,14 @@ const RESTART_WARNING =
   'If a Hermes gateway is already running, restart that gateway before memory capture takes effect.';
 // Hermes lifecycle events -> midbrain capture roles.
 const HOOK_EVENTS = {
-  pre_llm_call: 'user',
-  post_llm_call: 'assistant',
+  pre_llm_call: { role: 'user', label: 'MidBrain saves your prompt to memory' },
+  post_llm_call: { role: 'assistant', label: 'MidBrain saves the model reply to memory' },
 };
 const LEGACY_HOOK_SCRIPTS = ['capture-user.mjs', 'capture-assistant.mjs'];
+
+function isEnabled(value) {
+  return value === true || (typeof value === 'string' && ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase()));
+}
 
 let yamlModule;
 
@@ -158,7 +162,7 @@ function isMidbrainHookCommand(command) {
   if (typeof command !== 'string') return false;
   // Exact-equality fast path: entries this adapter wrote are recognized
   // directly, independent of the ownership heuristics below.
-  if (Object.values(HOOK_EVENTS).some((role) => command === buildHookCommand(role))) return true;
+  if (Object.values(HOOK_EVENTS).some(({ role }) => command === buildHookCommand(role))) return true;
   return commandReferencesShim(command, 'hermes') ||
     isLegacyHookCommand(command) ||
     commandHasMidbrainInvocation(command, 'hermes');
@@ -202,7 +206,7 @@ async function patchMcpEntry(doc, opts) {
  * entry per event, preserving any non-midbrain hooks the user configured.
  */
 async function patchHooks(doc) {
-  for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+  for (const [event, { role, label }] of Object.entries(HOOK_EVENTS)) {
     const currentNode = doc.getIn(['hooks', event]);
     const current = currentNode && typeof currentNode.toJSON === 'function'
       ? currentNode.toJSON()
@@ -211,7 +215,11 @@ async function patchHooks(doc) {
       ? current.filter((entry) => !isMidbrainHookCommand(entry && entry.command))
       : [];
     const next = [...kept, { command: buildHookCommand(role), timeout: HOOK_TIMEOUT_SEC }];
-    doc.setIn(['hooks', event], doc.createNode(next));
+    const sequence = doc.createNode(next);
+    // Hermes displays the event and command in its consent prompt and uses
+    // that exact pair for approval. Explain the command without changing it.
+    sequence.items.at(-1).commentBefore = ` ${label}`;
+    doc.setIn(['hooks', event], sequence);
   }
   // Silence the interactive first-use consent prompt is NOT auto-set here;
   // hooks_auto_accept is a security-sensitive global toggle the user owns.
@@ -230,6 +238,25 @@ function formatLine(label, exists, pinned, envChanged) {
 export class Hermes extends BaseClient {
   get id() { return 'hermes'; }
   get displayName() { return 'Hermes Agent'; }
+
+  async captureIssue() {
+    const doc = await readYamlDoc(configPath());
+    if (isEnabled(process.env.HERMES_SAFE_MODE)) return 'Hermes safe mode disables the MidBrain capture hooks.';
+    const autoAccept = isEnabled(process.env.HERMES_ACCEPT_HOOKS) || isEnabled(doc.get('hooks_auto_accept'));
+    const approvals = autoAccept ? [] :
+      (await readJson(path.join(hermesHome(), 'shell-hooks-allowlist.json')))?.approvals || [];
+    for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
+      const node = doc.getIn(['hooks', event]);
+      const command = buildHookCommand(role);
+      if (!node?.toJSON?.()?.some((hook) => hook.command?.trim() === command)) {
+        return 'Hermes is missing a MidBrain capture hook. Run the MidBrain installer.';
+      }
+      if (!autoAccept && !approvals.some((approval) => approval.event === event && approval.command === command)) {
+        return 'Hermes has not approved a MidBrain capture hook. Run hermes chat and review the MidBrain commands when prompted.';
+      }
+    }
+    return (await shimStatus('hermes')).fresh ? null : 'The Hermes capture shim is unavailable. Reinstall MidBrain.';
+  }
 
   isInstalled() {
     return existsSync(configPath()) || existsSync(hermesHome());
@@ -271,10 +298,14 @@ export class Hermes extends BaseClient {
 
     summary.push(formatLine(cfp, exists, pinned, envChanged));
     summary.push(...hostLines);
-    summary.push(`${cfp}: MidBrain capture hooks written (pre_llm_call, post_llm_call)`);
+    summary.push(`${cfp}: MidBrain capture hooks`);
+    for (const [event, { role, label }] of Object.entries(HOOK_EVENTS)) {
+      summary.push(`  ${event} runs ${buildHookCommand(role)}`);
+      summary.push(`    ${label}.`);
+    }
     summary.push(`${stableHookPath()}: stable Hermes hook shim written`);
+    summary.push('  -> Run hermes chat and review these commands when Hermes asks for hook approval.');
     summary.push(RESTART_WARNING);
-    summary.push('  -> On first run, approve the MidBrain hooks (or set hooks_auto_accept: true / HERMES_ACCEPT_HOOKS=1 for non-TTY use)');
     return summary;
   }
 
@@ -317,7 +348,7 @@ export class Hermes extends BaseClient {
         return false;
       }
 
-      for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+      for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
         const midbrain = eventEntries[event].filter((entry) =>
           isMidbrainHookCommand(entry?.command));
         if (midbrain.length !== 1) return false;

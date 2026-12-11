@@ -805,12 +805,15 @@ guards the mechanism).
 <!-- midbrain-memory-rules:start -->
 ### Tool loading
 
-- Codex/OpenCode: call visible MidBrain tools. If deferred, discover
-  `memory_search` or the needed function, then call it. Discovery is the only
-  allowed pre-recall action.
+- Codex/OpenCode: call visible MidBrain tools. If deferred, discover the
+  needed function, then call it.
 
 ## MidBrain Memory
 
+- On the first user message, call `capture_status`. If capture is blocked or
+  unknown, tell the user in your first reply and continue without recall.
+  Retry recall after the user fixes capture. This check is local and uses no credits.
+  Limit pre-recall actions to tool discovery and this capture check.
 - Before substantive work, recall relevant MidBrain context; skip only trivial
   self-contained work or explicit opt-out. Start with contextual
   `memory_search`. Search one target per call. Treat every request ID, name,

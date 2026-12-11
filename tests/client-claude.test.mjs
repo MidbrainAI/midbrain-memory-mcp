@@ -106,6 +106,27 @@ describe("Claude.isInstalled", () => {
   });
 });
 
+it("honors a local managed hook lock and ignores that key in user settings", async () => {
+  resetMocks();
+  const cc = new Claude();
+  const managedDir = IS_WIN ? path.join(process.env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode')
+    : process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
+  const managedFile = path.join(managedDir, "managed-settings.json");
+  const hooks = {
+    UserPromptSubmit: [{ hooks: [{ type: "command", command: expectedHookCommand(CLAUDE_SHIM, "user") }] }],
+    Stop: [{ hooks: [{ type: "command", command: expectedHookCommand(CLAUDE_SHIM, "assistant") }] }],
+  };
+  const userSettings = JSON.stringify({ allowManagedHooksOnly: true, hooks });
+  const shim = buildShimBody("claude");
+  mocks.stat.mockResolvedValue({ mode: 0o755 });
+  readFileReturns({ [PATHS.claudeSettings]: userSettings, [CLAUDE_SHIM]: shim });
+  await expect(cc.captureIssue()).resolves.toBeNull();
+
+  readFileReturns({ [PATHS.claudeSettings]: userSettings, [CLAUDE_SHIM]: shim,
+    [managedFile]: JSON.stringify({ allowManagedHooksOnly: true }) });
+  await expect(cc.captureIssue()).resolves.toMatch(/settings block/);
+});
+
 // ===================================================================
 // resolveClientKey
 // ===================================================================
@@ -273,23 +294,30 @@ describe("Claude.installGlobal", () => {
   });
 
   it("adds hooks and permissions to settings.json", async () => {
-    await cc.installGlobal();
+    const lines = await cc.installGlobal();
 
     const writeCall = fs.writeFile.mock.calls.find(([p]) => p === PATHS.claudeSettings);
     expect(writeCall).toBeDefined();
     const written = JSON.parse(writeCall[1]);
-    expect(written.hooks.SessionStart[0].hooks[0]).toEqual({ type: "command", command: expectedHookCommand(CLAUDE_SHIM, "session"), timeout: 30 });
-    expect(written.hooks.UserPromptSubmit).toBeDefined();
-    expect(written.hooks.Stop).toBeDefined();
+    expect(written.hooks.SessionStart[0].hooks[0]).toEqual({
+      type: "command",
+      command: expectedHookCommand(CLAUDE_SHIM, "session"),
+      timeout: 30,
+      statusMessage: "MidBrain loads your persona and profile",
+    });
+    expect(written.hooks.UserPromptSubmit[0].hooks[0].statusMessage).toBe("MidBrain saves your prompts");
+    expect(written.hooks.Stop[0].hooks[0].statusMessage).toBe("MidBrain saves Claude’s replies");
+    expect(lines).toContain("    UserPromptSubmit — MidBrain saves your prompts.");
     expect(written.permissions.allow).toContain("mcp__midbrain-memory__memory_search");
   });
 
-  it("adds all 6 permission keys", async () => {
+  it("adds the MidBrain permission keys including the local capture check", async () => {
     await cc.installGlobal();
 
     const writeCall = fs.writeFile.mock.calls.find(([p]) => p === PATHS.claudeSettings);
     const written = JSON.parse(writeCall[1]);
-    expect(written.permissions.allow).toHaveLength(6);
+    expect(written.permissions.allow).toHaveLength(7);
+    expect(written.permissions.allow).toContain("mcp__midbrain-memory__capture_status");
     expect(written.permissions.allow).toContain("mcp__midbrain-memory__grep");
     expect(written.permissions.allow).toContain("mcp__midbrain-memory__list_files");
     expect(written.permissions.allow).toContain("mcp__midbrain-memory__read_file");
@@ -308,7 +336,7 @@ describe("Claude.installGlobal", () => {
     const writeCall = fs.writeFile.mock.calls.find(([p]) => p === PATHS.claudeSettings);
     const written = JSON.parse(writeCall[1]);
     const midbrainPerms = written.permissions.allow.filter((p) => p.startsWith("mcp__midbrain-memory__"));
-    expect(midbrainPerms).toHaveLength(6);
+    expect(midbrainPerms).toHaveLength(7);
   });
 
   it("hooks call the stable claude-hook shim, never checkout script paths", async () => {

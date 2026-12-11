@@ -89,8 +89,10 @@ available (OpenClaw names it `midbrain-memory__memory_search`; Prime Agent
 calls it from its Python REPL). Send a few messages, then search; your
 messages should appear.
 
-Codex asks you to approve the MidBrain hooks once in `/hooks`, and Hermes asks
-once for each hook. NanoClaw needs one more step: run `/add-midbrain` (see
+Codex asks you to review the MidBrain hooks in **Settings > Hooks** on desktop
+or `/hooks` in the CLI. In Hermes, open an interactive `hermes chat` to review
+the two MidBrain commands shown by the installer. In Claude Code, `/hooks`
+shows the registered commands. For NanoClaw, run `/add-midbrain` (see
 [NanoClaw](#nanoclaw)). Cursor headless runs (`agent -p`) are stored when the
 session ends.
 
@@ -133,6 +135,7 @@ then tells the user to restart.
 
 | Tool | Purpose |
 |---|---|
+| `capture_status` | Check local capture configuration and approval without contacting the memory API |
 | `memory_search` | Semantic search across all memories |
 | `grep` | Exact pattern matching across semantic and episodic memories, with optional type filtering |
 | `get_episodic_memories_by_date` | Conversation history by date range |
@@ -146,7 +149,21 @@ then tells the user to restart.
 | `set_agent` | Point a project at an agent by writing its project `.midbrain-key` |
 | `set_user_api_key` | Store/reroll the account-level user API key |
 
-`memory_diagnostics` reports the package/client identity, effective API host
+At startup MidBrain checks capture and logs any block. Its first-turn instructions
+ask the assistant to call `capture_status` and report a problem in chat, even if
+the message needs no memory lookup. Codex and Hermes checks include hook approval.
+Other clients expose local hook, plugin, or skill configuration. Which startup
+messages appear in the UI depends on the client.
+
+When a supported client’s capture is disabled, missing, unapproved, or cannot be
+checked, MidBrain stops search, grep, and conversation recall before contacting the
+memory API. It checks again on the next request, so fixing the capture setup
+restores recall without rerunning the installer when the host applies the change
+live. A configured status reports what the local check can see. It does not
+confirm that a specific turn was saved. Custom MCP clients outside the supported
+installers can use MidBrain as a search-only connection.
+
+`memory_diagnostics` reports capture status, the package/client identity, effective API host
 and its scope/source, credential scope and source category, credential
 shadowing, an optional live MCP auth probe, pending capture-cache counts for
 the current and other bindings, safe cache/log locations, and next steps. Pass
@@ -545,7 +562,9 @@ The installer detects Cursor by `~/.cursor/` and then:
 - merges a `midbrain-memory` entry into `~/.cursor/mcp.json` `mcpServers`
   (project setup: `<project>/.cursor/mcp.json` with `MIDBRAIN_PROJECT_DIR`);
 - merges four hooks into `~/.cursor/hooks.json` that call the stable
-  `~/.midbrain/bin/cursor-hook` shim (10-second timeout each);
+  `~/.midbrain/bin/cursor-hook` shim (10-second timeout each) and prints what
+  each event captures so you can match it to the entries in Cursor's Hooks
+  settings;
 - backs up each file to `<file>.bak` before it changes it. Your other MCP
   servers, hooks, and settings are kept in place and in order. Re-running the
   installer is idempotent. If either file is not valid JSON, or has an
@@ -1172,8 +1191,10 @@ Non-interactive installs always use the single shared (global) key.
 
 Claude Code global install also writes `UserPromptSubmit` and `Stop` capture
 hooks, plus a `SessionStart` hook that adds the persona and profile once per
-session, into `~/.claude/settings.json`. The hooks call a stable local shim
-(30-second timeout; the `Stop` hook is async):
+session, into `~/.claude/settings.json`. Each hook has a MidBrain status
+message for the runtime spinner. The installer explains each event, and
+`/hooks` shows the command and settings source. The hooks call a stable local
+shim with a 30-second timeout. The `Stop` hook runs asynchronously.
 
 ```text
 ~/.midbrain/bin/claude-hook session
@@ -1211,10 +1232,12 @@ MIDBRAIN_CLIENT = "codex"
 
 Codex global install also writes `~/.codex/hooks.json` with
 `UserPromptSubmit`, `PostToolUse`, and `Stop` capture hooks and a
-`SessionStart` hook for the persona and profile. Project setup
-writes only `.codex/config.toml`; it does not write project-local hooks to
-avoid duplicate captures from multiple matching hook layers. Use `/hooks` in
-Codex to review and trust hook changes if prompted.
+`SessionStart` hook for the persona and profile. The hook descriptions identify
+MidBrain and explain what each hook loads or captures. Review them in desktop
+**Settings > Hooks** or CLI `/hooks`. If you reinstall MidBrain over older,
+unnamed hooks, Codex may ask you to review them again because the descriptions
+change the hook definitions. Project setup writes only `.codex/config.toml`
+to avoid duplicate captures from multiple matching hook layers.
 
 Codex hooks call a stable local shim:
 
@@ -1273,18 +1296,20 @@ Hermes hooks call a stable local shim, exactly like Codex:
 ```
 
 The shim resolves `midbrain-memory-mcp@latest` internally, keeping the hook
-command in `config.yaml` stable across package and Node updates. Hermes prompts
-once per `(event, command)` pair to approve a shell hook and remembers the
-decision; for non-interactive use (gateway, CI) approve on first run or set
-`hooks_auto_accept: true` in `config.yaml` (or `HERMES_ACCEPT_HOOKS=1`). The
-installer does not flip that global toggle for you — it is security-sensitive
-and stays under your control. Project setup writes only the `mcp_servers` entry
-to the active Hermes config and uses Hermes' `${TERMINAL_CWD}` expansion for
-project key scoping; capture hooks remain global. It does not create an inactive
-`<project>/.hermes/config.yaml`. If a Hermes gateway is already running, restart
-that gateway after setup so it reloads the MCP configuration. The YAML editor
-preserves comments and key order on untouched nodes and fails closed on
-unparseable config.
+command in `config.yaml` stable across package and Node updates. Hermes shows the
+event and command in its first-use prompt. MidBrain prints the exact command and
+its purpose during install and documents both entries with YAML comments. Run
+interactive `hermes chat` to review the pair before running a gateway or CI.
+`hermes hooks list` shows the consent status. Hermes remembers approval for each
+`(event, command)` pair. Hermes also supports the operator-controlled global
+`hooks_auto_accept` setting and `HERMES_ACCEPT_HOOKS` environment variable for
+non-interactive setups.
+
+Project setup writes only the `mcp_servers` entry to the active Hermes config
+and uses `${TERMINAL_CWD}` for project key scoping. Capture hooks stay global.
+Restart a running gateway after setup so it reloads the MCP configuration. The
+YAML editor preserves comments and key order on untouched nodes and fails
+closed on unparseable config.
 
 The YAML config is edited through the `yaml` document API, mirroring how the
 Codex adapter uses `smol-toml`. The parser is lazily imported and marked
@@ -1548,12 +1573,15 @@ works for Cursor):
 <!-- midbrain-memory-rules:start -->
 ### Tool loading
 
-- Codex/OpenCode: call visible MidBrain tools. If deferred, discover
-  `memory_search` or the needed function, then call it. Discovery is the only
-  allowed pre-recall action.
+- Codex/OpenCode: call visible MidBrain tools. If deferred, discover the
+  needed function, then call it.
 
 ## MidBrain Memory
 
+- On the first user message, call `capture_status`. If capture is blocked or
+  unknown, tell the user in your first reply and continue without recall.
+  Retry recall after the user fixes capture. This check is local and uses no credits.
+  Limit pre-recall actions to tool discovery and this capture check.
 - Before substantive work, recall relevant MidBrain context; skip only trivial
   self-contained work or explicit opt-out. Start with contextual
   `memory_search`. Search one target per call. Treat every request ID, name,
@@ -1599,9 +1627,9 @@ MCP tools from Python.
 ```markdown
 ### Tool loading
 
-- Claude: if MidBrain is deferred, `ToolSearch` for `memory_search` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with `Read`.
+- Claude: if MidBrain is deferred, `ToolSearch` for the
+  needed function—not only the server name—then call it.
+  Continue externalized results only with `Read`.
 ```
 
 **Hermes**
@@ -1611,7 +1639,7 @@ MCP tools from Python.
 
 - Hermes: call visible `mcp__midbrain_memory__*` tools. If deferred,
   `tool_search` the needed function, then `tool_describe` and `tool_call`
-  it. Discovery is the only allowed pre-recall action.
+  it.
 ```
 
 **NanoClaw**
@@ -1619,9 +1647,8 @@ MCP tools from Python.
 ```markdown
 ### Tool loading
 
-- NanoClaw: if MidBrain is deferred, `ToolSearch` for `memory_search` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with `Read`.
+- NanoClaw: if MidBrain is deferred, `ToolSearch` for the needed function, then
+  call it. Continue externalized results only with `Read`.
 ```
 
 **OpenClaw**
@@ -1631,8 +1658,7 @@ MCP tools from Python.
 
 - OpenClaw: MidBrain tools are `midbrain-memory__*`, not the built-in
   `memory_search`. If deferred, `tool_search` the needed function, then
-  `tool_describe` and `tool_call` it. Discovery is the only allowed
-  pre-recall action.
+  `tool_describe` and `tool_call` it.
 ```
 
 **Prime Agent**
@@ -1642,8 +1668,7 @@ MCP tools from Python.
 
 - Prime Agent: MidBrain tools run in the Python REPL:
   `await midbrain_memory(query)` searches; other tools use
-  `await mcp.call_tool("midbrain-memory", "<tool>", {...})`. Discovery is the
-  only allowed pre-recall action.
+  `await mcp.call_tool("midbrain-memory", "<tool>", {...})`.
 ```
 
 Normal installation selects and writes the correct adapter automatically; these

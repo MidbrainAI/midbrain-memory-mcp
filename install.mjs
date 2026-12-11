@@ -329,16 +329,15 @@ async function isLegacyNanoClawProcess(configPath) {
 }
 
 /**
- * Whether the group runs NanoClaw's Claude provider, read the way NanoClaw's
- * agent runner reads it: container.json `provider`, `claude` when absent or
+ * Read the NanoClaw provider from container.json the way the
+ * agent runner does: `claude` when absent or
  * unreadable. The Ollama provider is Claude Code pointed at Ollama and keeps
  * `claude`. Other providers (codex, opencode, ...) have no Claude Code hooks
  * (issue #104).
  */
-async function runsNanoClawClaudeProvider(configPath) {
+async function nanoClawProvider(configPath) {
   const provider = (await readNanoClawContainerConfig(configPath))?.provider;
-  if (typeof provider !== 'string' || !provider) return true;
-  return provider.toLowerCase() === 'claude';
+  return typeof provider === 'string' && provider ? provider.toLowerCase() : 'claude';
 }
 
 async function ownsNanoClawCapture(configPath) {
@@ -626,8 +625,8 @@ export async function runSelfRepair({
 
 /**
  * Complete the narrowly scoped capture-label migration before MCP readiness.
- * It shares the production self-repair context gate but performs no hook,
- * credential, or update work. Never throws.
+ * It shares the production self-repair context gate and prepares capture only
+ * for owned Claude groups.
  */
 export async function prepareCaptureClientMigration({
   context,
@@ -647,14 +646,15 @@ export async function prepareCaptureClientMigration({
 
   const owned = await ownsNanoClawCapture(nanoclawConfigPath);
   if (!owned) return { skipped: false, owned: false, kind: ctx.kind, path: ctx.path };
-  if (!(await runsNanoClawClaudeProvider(nanoclawConfigPath))) {
+  const provider = await nanoClawProvider(nanoclawConfigPath);
+  if (provider !== 'claude') {
     // The steps below prepare Claude Code's hooks; failing them would stop the
     // server and take the memory tools away from the group. Self-repair is
     // skipped too: it would install or rewrite other clients' capture in a
     // container MidBrain did not set up for them. runSelfRepair still drains
     // the offline cache, which writes no config.
     console.error('[midbrain] NanoClaw group does not run the Claude provider: hook preparation and self-repair skipped; cached saves are still retried');
-    return { skipped: true, otherNanoClawProvider: true, owned: false, kind: ctx.kind, path: ctx.path };
+    return { skipped: true, otherNanoClawProvider: true, provider, owned: false, kind: ctx.kind, path: ctx.path };
   }
 
   try {
@@ -687,7 +687,9 @@ export async function prepareCaptureClientMigration({
       adoptUnbound: sidecar.previous === null || sidecar.previous === api.cacheScope,
     };
   } catch {
-    throw new Error('NanoClaw capture preparation failed before readiness');
+    throw Object.assign(new Error('NanoClaw capture preparation failed before readiness'), {
+      code: 'NANOCLAW_CAPTURE_NOT_READY',
+    });
   }
 }
 

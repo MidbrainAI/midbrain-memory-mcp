@@ -1,7 +1,7 @@
 {
   "id": "midbrain-memory",
   "name": "MidBrain Memory",
-  "description": "Adds the MidBrain persona and profile to each session and stores each prompt and final reply in episodic memory.",
+  "description": "Loads the MidBrain persona and profile for each session and sends captured prompts and final replies to the configured MidBrain memory service.",
   "categories": ["other"],
   "activation": { "onStartup": true },
   "configSchema": { "type": "object", "additionalProperties": false }

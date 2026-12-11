@@ -30,8 +30,16 @@ function cfgDir() { return path.join(home(), '.config', 'claude'); }
 function keyFilePathFn() { return path.join(cfgDir(), KEY_FILENAME); }
 function claudeJsonPath() { return path.join(home(), '.claude.json'); }
 function claudeSettingsPath() { return path.join(home(), '.claude', 'settings.json'); }
+function managedSettingsPath() {
+  if (process.platform === 'win32') {
+    return path.join(process.env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
+  }
+  const dir = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code';
+  return path.join(dir, 'managed-settings.json');
+}
 
 const PERM_KEYS = [
+  'mcp__midbrain-memory__capture_status',
   'mcp__midbrain-memory__memory_search',
   'mcp__midbrain-memory__grep',
   'mcp__midbrain-memory__get_episodic_memories_by_date',
@@ -74,9 +82,9 @@ const HOOK_TIMEOUT_SEC = 30;
 // SessionStart adds persona/profile once per session (and again after
 // /clear or compaction); the capture hooks never repeat it per turn (#61).
 const HOOK_EVENTS = {
-  SessionStart: 'session',
-  UserPromptSubmit: 'user',
-  Stop: 'assistant',
+  SessionStart: { role: 'session', label: 'MidBrain loads your persona and profile' },
+  UserPromptSubmit: { role: 'user', label: 'MidBrain saves your prompts' },
+  Stop: { role: 'assistant', label: 'MidBrain saves Claude’s replies' },
 };
 const LEGACY_HOOK_SCRIPTS = ['capture-user.mjs', 'capture-assistant.mjs'];
 
@@ -84,8 +92,8 @@ function buildHookCommand(role) {
   return shimCommand('claude', role);
 }
 
-function midbrainHookEntry(role) {
-  const entry = { type: 'command', command: buildHookCommand(role), timeout: HOOK_TIMEOUT_SEC };
+function midbrainHookEntry(role, statusMessage) {
+  const entry = { type: 'command', command: buildHookCommand(role), timeout: HOOK_TIMEOUT_SEC, statusMessage };
   if (role === 'assistant') entry.async = true;
   return entry;
 }
@@ -107,7 +115,7 @@ function isMidbrainHook(hook) {
   const command = typeof hook?.command === 'string' ? hook.command : '';
   // Exact-equality fast path: entries this adapter wrote are recognized
   // directly, independent of the ownership heuristics below.
-  if (Object.values(HOOK_EVENTS).some((role) => command === buildHookCommand(role))) return true;
+  if (Object.values(HOOK_EVENTS).some(({ role }) => command === buildHookCommand(role))) return true;
   return commandReferencesShim(command, 'claude') ||
     isLegacyHookCommand(command) ||
     commandHasMidbrainInvocation(command, 'claude');
@@ -127,9 +135,12 @@ function withoutMidbrainGroups(groups) {
  */
 function patchHooks(data) {
   data.hooks = data.hooks || {};
-  for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+  for (const [event, { role, label }] of Object.entries(HOOK_EVENTS)) {
     const groups = Array.isArray(data.hooks[event]) ? data.hooks[event] : [];
-    data.hooks[event] = [...withoutMidbrainGroups(groups), { hooks: [midbrainHookEntry(role)] }];
+    const command = buildHookCommand(role);
+    const existing = groups.flatMap((group) => group.hooks || []).find((hook) => hook?.command === command);
+    const hook = midbrainHookEntry(role, existing?.statusMessage ?? label);
+    data.hooks[event] = [...withoutMidbrainGroups(groups), { hooks: [hook] }];
   }
   return data;
 }
@@ -151,6 +162,34 @@ function hooksAlreadyPresent(settings) {
 export class Claude extends BaseClient {
   get id() { return 'claude'; }
   get displayName() { return 'Claude Code'; }
+
+  async captureIssue(projectDir) {
+    const configDir = process.env.CLAUDE_CONFIG_DIR || path.dirname(claudeSettingsPath());
+    const files = [path.join(configDir, 'settings.json')];
+    if (projectDir) {
+      files.push(path.join(projectDir, '.claude', 'settings.json'), path.join(projectDir, '.claude', 'settings.local.json'));
+    }
+    const [managed, ...settings] = await Promise.all([managedSettingsPath(), ...files].map(readJson));
+    if (managed?.disableAllHooks === true) {
+      return 'Claude Code settings disable MidBrain capture hooks. Review the hook settings or ask your administrator.';
+    }
+    const managedOnly = managed?.allowManagedHooksOnly === true || managed?.strictPluginOnlyCustomization === true ||
+      (Array.isArray(managed?.strictPluginOnlyCustomization) && managed.strictPluginOnlyCustomization.includes('hooks'));
+    const hooksDisabled = (managed?.disableAllHooks ?? settings.findLast((s) =>
+      typeof s?.disableAllHooks === 'boolean')?.disableAllHooks) === true;
+    const sources = managedOnly || hooksDisabled ? [managed] : [managed, ...settings];
+    for (const [event, role] of [['UserPromptSubmit', 'user'], ['Stop', 'assistant']]) {
+      const command = buildHookCommand(role);
+      if (!sources.some((config) => config?.hooks?.[event]?.some((group) =>
+        group.hooks?.some((hook) => hook.type === 'command' && hook.command === command)))) {
+        if (managedOnly || hooksDisabled) {
+          return 'Claude Code settings block the installed MidBrain capture hooks. Review the hook settings or ask your administrator.';
+        }
+        return 'Claude Code is missing a MidBrain capture hook. Run the MidBrain installer and restart Claude Code.';
+      }
+    }
+    return (await shimStatus('claude')).fresh ? null : 'The Claude Code capture shim is unavailable. Reinstall MidBrain and restart Claude Code.';
+  }
 
   isInstalled() {
     return existsSync(claudeJsonPath()) || existsSync(claudeSettingsPath());
@@ -184,7 +223,7 @@ export class Claude extends BaseClient {
     // 2. ~/.claude/settings.json — hooks + permissions
     await this._installClaudeSettings(summary, { isDev });
 
-    summary.push('  -> Restart Claude Code to apply changes');
+    summary.push('  -> Restart Claude Code and use /hooks to inspect the MidBrain commands.');
     return summary;
   }
 
@@ -247,7 +286,7 @@ export class Claude extends BaseClient {
       const data = (await readJson(claudeSettingsPath())) || {};
       if (!hooksAlreadyPresent(data)) return true; // no hooks = nothing to repair
 
-      for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+      for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
         const groups = Array.isArray(data.hooks?.[event]) ? data.hooks[event] : [];
         const hooks = groups.flatMap((group) => group.hooks || []);
         if (hooks.some((h) => isLegacyHookCommand(h?.command))) return false;
@@ -300,7 +339,7 @@ export class Claude extends BaseClient {
     if (!verified || !hooksAlreadyPresent(verified) || !(await shimStatus('claude')).fresh) {
       throw new Error('NanoClaw MidBrain hooks are incomplete');
     }
-    for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+    for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
       const hooks = (verified.hooks?.[event] || []).flatMap((group) => group.hooks || []);
       const owned = hooks.filter((hook) => isMidbrainHook(hook));
       if (owned.length !== 1 || owned[0].command !== buildHookCommand(role)) {
@@ -352,6 +391,9 @@ export class Claude extends BaseClient {
     summary.push(had
       ? '  ~ Hooks: updated in ~/.claude/settings.json'
       : '  + Hooks added to ~/.claude/settings.json');
+    for (const [event, { label }] of Object.entries(HOOK_EVENTS)) {
+      summary.push(`    ${event} — ${label}.`);
+    }
 
     // Permissions
     data.permissions = data.permissions || {};

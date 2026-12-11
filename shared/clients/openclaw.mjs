@@ -352,6 +352,24 @@ export class OpenClaw extends BaseClient {
   get id() { return CLIENT_ID; }
   get displayName() { return 'OpenClaw'; }
 
+  async captureIssue() {
+    const { data } = await readConfig(openclawConfigPath());
+    const plugins = data.plugins;
+    const entry = plugins?.entries?.[PLUGIN_ID];
+    if (plugins?.enabled === false || plugins?.deny?.includes(PLUGIN_ID) ||
+        (plugins?.allow?.length > 0 && !plugins.allow.includes(PLUGIN_ID)) ||
+        entry?.enabled === false || entry?.hooks?.allowConversationAccess === false) {
+      return 'OpenClaw blocks the MidBrain capture plugin or its conversation access. Review the plugin settings and reload the gateway.';
+    }
+    const dir = openclawPluginDir();
+    if (entry?.hooks?.allowConversationAccess !== true ||
+        !plugins?.load?.paths?.some((p) => samePath(p, dir)) ||
+        !pluginSources().every(([, file]) => existsSync(path.join(dir, file)))) {
+      return 'OpenClaw is missing the configured MidBrain capture plugin or its conversation access. Run the installer and reload the gateway.';
+    }
+    return null;
+  }
+
   isInstalled() {
     return existsSync(openclawConfigPath()) || existsSync(openclawStateDir());
   }
@@ -409,6 +427,7 @@ export class OpenClaw extends BaseClient {
       ? `  = Plugin entry unchanged in ${label}`
       : `  + Plugin "${PLUGIN_ID}" linked and enabled in ${label} ${STRATEGY_NOTES[strategy] || ''}`.trimEnd());
     summary.push(...hostLines);
+    summary.push('  MidBrain uses conversation access to save user prompts and final replies to the configured memory service.');
     if (pluginChanged || strategy !== 'unchanged') {
       summary.push('  -> Restart the OpenClaw gateway to load the capture plugin');
     }

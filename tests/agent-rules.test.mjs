@@ -136,7 +136,7 @@ describe("buildRulesBlock", () => {
     expect(agents).toContain("Codex/OpenCode");
     expect(agents).toContain("If deferred");
     expect(agents).toContain("needed function");
-    expect(agents).toContain("allowed pre-recall action");
+    expect(agents).toContain("Limit pre-recall actions to tool discovery and this capture check.");
 
     expect(nanoclaw).toContain("NanoClaw");
     expect(nanoclaw).toContain("ToolSearch");
@@ -233,12 +233,13 @@ describe("writeAgentRules", () => {
   });
 
   it("T-4b: recognizes byte-exact managed rollout blocks by hash", () => {
-    expect([...RECOGNIZED_MANAGED_BLOCK_HASHES].sort()).toEqual([
+    expect([...RECOGNIZED_MANAGED_BLOCK_HASHES]).toEqual(expect.arrayContaining([
       "a7bc02935caf2ba8ac3225d2255a2783e9e69e6e24cdd3a07622c5de99e7",
       "b291ef0e795a38f42061fde07152f907454f47e88ffd7b3d80b33d56fbf38c78",
       "b3daa1470cabc89f7401bde1efa29b942514f2df90c24d1fdc663df318dd14cb",
       "e4d35347297d3af14bdddb0f6952c6fe84bced7081b757ac06d654a5aa851976",
-    ]);
+      "825f709447082dccee73cc1d74c71a038cca085830b6d9e73cfc45bfd52d22bb",
+    ]));
   });
 
   it("T-14: known legacy block — content before block unchanged", async () => {

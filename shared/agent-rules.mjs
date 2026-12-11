@@ -13,41 +13,37 @@ const CLIENT_ADAPTERS = {
   agents: `\
 ### Tool loading
 
-- Codex/OpenCode: call visible MidBrain tools. If deferred, discover
-  \`memory_search\` or the needed function, then call it. Discovery is the only
-  allowed pre-recall action.`,
+- Codex/OpenCode: call visible MidBrain tools. If deferred, discover the
+  needed function, then call it.`,
   claude: `\
 ### Tool loading
 
-- Claude: if MidBrain is deferred, \`ToolSearch\` for \`memory_search\` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with \`Read\`.`,
+- Claude: if MidBrain is deferred, \`ToolSearch\` for the
+  needed function—not only the server name—then call it.
+  Continue externalized results only with \`Read\`.`,
   nanoclaw: `\
 ### Tool loading
 
-- NanoClaw: if MidBrain is deferred, \`ToolSearch\` for \`memory_search\` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with \`Read\`.`,
+- NanoClaw: if MidBrain is deferred, \`ToolSearch\` for the needed function, then
+  call it. Continue externalized results only with \`Read\`.`,
   hermes: `\
 ### Tool loading
 
 - Hermes: call visible \`mcp__midbrain_memory__*\` tools. If deferred,
   \`tool_search\` the needed function, then \`tool_describe\` and \`tool_call\`
-  it. Discovery is the only allowed pre-recall action.`,
+  it.`,
   openclaw: `\
 ### Tool loading
 
 - OpenClaw: MidBrain tools are \`midbrain-memory__*\`, not the built-in
   \`memory_search\`. If deferred, \`tool_search\` the needed function, then
-  \`tool_describe\` and \`tool_call\` it. Discovery is the only allowed
-  pre-recall action.`,
+  \`tool_describe\` and \`tool_call\` it.`,
   'prime-agent': `\
 ### Tool loading
 
 - Prime Agent: MidBrain tools run in the Python REPL:
   \`await midbrain_memory(query)\` searches; other tools use
-  \`await mcp.call_tool("midbrain-memory", "<tool>", {...})\`. Discovery is the
-  only allowed pre-recall action.`,
+  \`await mcp.call_tool("midbrain-memory", "<tool>", {...})\`.`,
 };
 
 CLIENT_ADAPTERS['agents-hermes'] =
@@ -56,6 +52,10 @@ CLIENT_ADAPTERS['agents-hermes'] =
 const RULES_BLOCK_BODY = `\
 ## MidBrain Memory
 
+- On the first user message, call \`capture_status\`. If capture is blocked or
+  unknown, tell the user in your first reply and continue without recall.
+  Retry recall after the user fixes capture. This check is local and uses no credits.
+  Limit pre-recall actions to tool discovery and this capture check.
 - Before substantive work, recall relevant MidBrain context; skip only trivial
   self-contained work or explicit opt-out. Start with contextual
   \`memory_search\`. Search one target per call. Treat every request ID, name,
@@ -149,6 +149,13 @@ const RECOGNIZED_MANAGED_BLOCK_HASHES = new Set([
   'b291ef0e795a38f42061fde07152f907454f47e88ffd7b3d80b33d56fbf38c78',
   'b3daa1470cabc89f7401bde1efa29b942514f2df90c24d1fdc663df318dd14cb',
   'e4d35347297d3af14bdddb0f6952c6fe84bced7081b757ac06d654a5aa851976',
+  '825f709447082dccee73cc1d74c71a038cca085830b6d9e73cfc45bfd52d22bb',
+  'bf5c1df19fe5040893beeea5a046a1653c94403311cac49fa296e9dac54429e5',
+  '2daf5ec83b0e43fa6be60ca65407bccb484f48f6c24ff82ade2765d592354674',
+  '685dd955e00d6709f2a084beb484463a34a2b472c1a0f167abd47bd14315431f',
+  '3a3f41c7feb2a99e422f59bfc179863e8aa544f26cf2e2a11970775f3b2cdd96',
+  'c6c1b8ddd296814b1d98f31d5c52cae948efb32fcc0fd4354af14b36a36c1859',
+  '2fadb7f7eeedf7c4c47bb93c34de8260e29a90a607d6ebf00aafa4b83cb98598',
 ]);
 
 function isRecognizedManagedBlock(block) {

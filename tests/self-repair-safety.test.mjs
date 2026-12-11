@@ -63,10 +63,10 @@ function canonicalClaudeSettings() {
   return {
     hooks: {
       UserPromptSubmit: [
-        { hooks: [{ type: "command", command: cmd("user"), timeout: 30 }] },
+        { hooks: [{ type: "command", command: cmd("user"), timeout: 30, statusMessage: "MidBrain saves your prompts" }] },
       ],
       Stop: [
-        { hooks: [{ type: "command", command: cmd("assistant"), timeout: 30, async: true }] },
+        { hooks: [{ type: "command", command: cmd("assistant"), timeout: 30, async: true, statusMessage: "MidBrain saves Claude’s replies" }] },
       ],
     },
   };

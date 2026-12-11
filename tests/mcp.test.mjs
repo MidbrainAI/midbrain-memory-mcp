@@ -251,15 +251,16 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 
 describe("MCP server tool listing", () => {
-  it("exposes exactly 12 tools", async () => {
+  it("exposes exactly 13 tools", async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(12);
+    expect(tools).toHaveLength(13);
   });
 
   it("exposes the expected tool names", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      "capture_status",
       "check_session_status",
       "create_agent",
       "get_episodic_memories_by_date",
@@ -279,6 +280,7 @@ describe("MCP server tool listing", () => {
     const { tools } = await client.listTools();
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name).sort();
     expect(readOnly).toEqual([
+      "capture_status",
       "check_session_status",
       "get_episodic_memories_by_date",
       "grep",
@@ -351,6 +353,43 @@ describe("memory_setup_project — Codex project config", () => {
 });
 
 describe("memory_search tool", () => {
+  it("reports blocked capture without API traffic and resumes recall when enabled", async () => {
+    let status = { state: "blocked", message: "Approve the MidBrain hooks in Codex." };
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const server = createServer("test", { captureStatus: async () => status });
+    const localClient = new Client({ name: "capture-test", version: "1" });
+    await server.connect(serverSide);
+    await localClient.connect(clientSide);
+    try {
+      fetchSpy.mockClear();
+      const capture = await localClient.callTool({ name: "capture_status", arguments: {} });
+      expect(capture.content[0].text).toContain("Approve the MidBrain hooks");
+      const calls = [
+        { name: "memory_search", arguments: { query: "setup" } },
+        { name: "grep", arguments: { pattern: "setup" } },
+        { name: "get_episodic_memories_by_date", arguments: { date: "2026-01-01" } },
+        { name: "check_session_status", arguments: {} },
+      ];
+      for (const call of calls) {
+        const blocked = await localClient.callTool(call);
+        expect(blocked.isError).toBe(true);
+        expect(blocked.content[0].text).toContain("Approve the MidBrain hooks");
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+      status = { state: "unknown", message: "Could not check the hooks." };
+      expect((await localClient.callTool(calls[0])).isError).toBe(true);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      status = { state: "configured", message: "Hooks are configured." };
+      const result = await localClient.callTool(calls[0]);
+      expect(result.isError).not.toBe(true);
+      expect(fetchSpy).toHaveBeenCalled();
+    } finally {
+      await localClient.close();
+      await server.close();
+    }
+  });
+
   it("has required schema fields", async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === "memory_search");
@@ -1950,11 +1989,35 @@ describe("server instructions carry persona and profile for Cursor", () => {
       transportFactory: () => ({}),
       prepareCaptureClientMigrationFn: async () => ({}),
       loadServerInstructionsFn: async () => "Persona block",
+      inspectCaptureStatusFn: async () => ({ state: "unavailable" }),
       checkForUpdateFn: () => {},
       log: () => {},
     });
 
     expect(serverFactory).toHaveBeenCalledWith(PKG_VERSION, { instructions: "Persona block" });
+  });
+
+  it("reports missing approval before connecting and asks the assistant to check on the first turn", async () => {
+    const connect = vi.fn(async () => {});
+    const log = vi.fn();
+    const serverFactory = vi.fn(() => ({ connect }));
+    const loadServerInstructionsFn = vi.fn(async () => "Persona block");
+    await startMcpServer({
+      serverFactory,
+      transportFactory: () => ({}),
+      prepareCaptureClientMigrationFn: async () => ({}),
+      inspectCaptureStatusFn: async () => ({ state: "blocked", message: "MidBrain hooks need approval." }),
+      loadServerInstructionsFn,
+      checkForUpdateFn: () => {},
+      log,
+    });
+
+    expect(log).toHaveBeenCalledWith("[midbrain] MidBrain hooks need approval. Memory search is paused.");
+    expect(log.mock.invocationCallOrder[0]).toBeLessThan(connect.mock.invocationCallOrder[0]);
+    expect(serverFactory).toHaveBeenCalledWith(PKG_VERSION, {
+      instructions: expect.stringMatching(/On the first user message, call capture_status[\s\S]*Persona block/),
+    });
+    expect(serverFactory.mock.calls[0][1].instructions).not.toContain("MidBrain hooks need approval");
   });
 });
 

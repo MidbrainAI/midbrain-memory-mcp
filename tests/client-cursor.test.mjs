@@ -100,6 +100,11 @@ describe("Cursor.installGlobal", () => {
     expect(lines.join("\n")).toContain("~/.cursor/hooks.json");
     expect(lines.join("\n")).toMatch(/Restart Cursor/);
     expect(await cursor.isFresh()).toBe(true);
+    expect(await cursor.captureIssue()).toBeNull();
+
+    delete hooks.hooks.afterAgentResponse;
+    await writeJsonFile(env.paths.cursorHooks, hooks);
+    expect(await cursor.captureIssue()).toMatch(/missing MidBrain capture hooks/);
   });
 
   it("--dev writes process.execPath and the checkout index.js", async () => {
@@ -161,10 +166,17 @@ describe("Cursor.installGlobal", () => {
   });
 
   it("reports each file as changed on first install and unchanged on a second install", async () => {
+    const descriptions = [
+      "  beforeSubmitPrompt — MidBrain saves your prompts.",
+      "  postToolUse — MidBrain buffers tool activity for memory.",
+      "  afterAgentResponse — MidBrain saves replies and tool summaries.",
+      "  sessionEnd — MidBrain saves the last turn of a headless session.",
+    ];
     const first = await cursor.installGlobal();
     expect(first).toEqual([
       "~/.cursor/mcp.json: midbrain-memory entry added",
       "~/.cursor/hooks.json: MidBrain hooks written",
+      ...descriptions,
       "~/.midbrain/bin/cursor-hook: stable Cursor hook shim written",
       "Restart Cursor (or reload the window) so it picks up the MCP server and hooks.",
     ]);
@@ -173,6 +185,7 @@ describe("Cursor.installGlobal", () => {
     expect(second).toEqual([
       "~/.cursor/mcp.json: midbrain-memory entry unchanged",
       "~/.cursor/hooks.json: MidBrain hooks unchanged",
+      ...descriptions,
       "~/.midbrain/bin/cursor-hook: stable Cursor hook shim unchanged",
     ]);
   });

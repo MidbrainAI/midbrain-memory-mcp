@@ -1,7 +1,7 @@
 /**
  * mcp.mjs — MCP server declaration.
  *
- * Defines all MCP tools: memory recall (memory_search, grep,
+ * Defines all MCP tools: local capture status, memory recall (memory_search, grep,
  * get_episodic_memories_by_date, list_files, read_file, check_session_status,
  * memory_diagnostics, memory_setup_project) and account management
  * (list_agents, create_agent, set_agent, set_user_api_key). Uses MidbrainApi
@@ -25,6 +25,7 @@ import {
 } from "./shared/keystore.mjs";
 import { runMemoryDiagnostics } from "./shared/diagnostics.mjs";
 import { loadIdentityContext } from "./shared/identity-context.mjs";
+import { captureBlocksSearch, inspectCaptureStatus } from "./shared/capture-status.mjs";
 import { CredentialReplaceNotApprovedError } from "./shared/clients/credential-writer.mjs";
 
 const EPISODIC_PAGE_LIMIT = 1000;
@@ -107,14 +108,47 @@ function formatGrepResult(result) {
  * Creates and returns a fully configured McpServer with all tools registered.
  * Does NOT connect a transport — the caller is responsible for that.
  * @param {string} version - Package version string for the MCP server metadata.
- * @param {{instructions?: string}} [opts] - Instructions sent in the initialize result.
+ * @param {{instructions?: string, captureStatus?: Function}} [opts] - Initialize instructions and optional capture check.
  * @returns {McpServer}
  */
-export function createServer(version, { instructions } = {}) {
+export function createServer(version, { instructions, captureStatus } = {}) {
   const server = new McpServer({
     name: "midbrain-memory",
     version: version || "unknown",
   }, instructions ? { instructions } : undefined);
+
+  const captureClient = getClient(process.env.MIDBRAIN_CLIENT);
+  const readCapture = captureStatus || (() => inspectCaptureStatus(captureClient));
+  // Share an in-flight check when callers send several parallel searches.
+  // Recheck on the next call so approval or disabling takes effect promptly.
+  let pendingCapture;
+  function checkCapture() {
+    pendingCapture ||= readCapture().finally(() => { pendingCapture = undefined; });
+    return pendingCapture;
+  }
+
+  async function searchBlocked() {
+    const status = await checkCapture();
+    if (!captureBlocksSearch(status)) return null;
+    return { isError: true, content: [{ type: "text", text:
+      `MidBrain skipped this lookup before contacting the memory API. ${status.message} Tell the user and continue without recall. Retry after capture is enabled.`,
+    }] };
+  }
+
+  server.tool(
+    "capture_status",
+    "Check whether MidBrain capture is configured and whether search can run. Local only, with no API calls or credits. Use on the first user turn and report any problem to the user.",
+    {},
+    READ_ONLY_TOOL,
+    async () => {
+      try {
+        const status = await checkCapture();
+        return { content: [{ type: "text", text: `Capture ${status.state}. ${status.message}` }] };
+      } catch {
+        return { isError: true, content: [{ type: "text", text: "MidBrain could not check capture status." }] };
+      }
+    },
+  );
 
   // --- Recency peek state (scoped to this server instance) ---
   let lastSeenTimestamp = null;
@@ -196,6 +230,8 @@ use get_episodic_memories_by_date with today's date to retrieve recent context.`
     READ_ONLY_TOOL,
     async ({ query, limit, memory_type }) => {
       try {
+        const blocked = await searchBlocked();
+        if (blocked) return blocked;
         const a = await createApi();
         const dflt = MidbrainApi.DEFAULT_SEARCH_LIMIT;
         const fetchK = memory_type !== "all" ? (limit ?? dflt) * 3 : (limit ?? dflt);
@@ -260,6 +296,8 @@ Use for exact or pattern-based matches (names, IDs, code, URLs).`,
     READ_ONLY_TOOL,
     async ({ pattern, source, limit, memory_type }) => {
       try {
+        const blocked = await searchBlocked();
+        if (blocked) return blocked;
         const a = await createApi();
         const results = await a.fetch(a.SEARCH_LEXICAL, { pattern, source, limit, memory_type });
 
@@ -307,6 +345,8 @@ when continuing previous work.`,
         const end = new Date(start);
         end.setDate(end.getDate() + Math.max(offset_days ?? 1, 1));
 
+        const blocked = await searchBlocked();
+        if (blocked) return blocked;
         const a = await createApi();
         const result = await a.fetch(a.EPISODIC, {
           page: 1,
@@ -425,6 +465,8 @@ full context if needed.`,
     READ_ONLY_TOOL,
     async () => {
       try {
+        const blocked = await searchBlocked();
+        if (blocked) return blocked;
         const a = await createApi();
         const result = await a.fetch(a.EPISODIC, { page: 1, limit: 1 });
         const items = result?.items || [];
@@ -464,9 +506,9 @@ full context if needed.`,
 
   server.tool(
     "memory_diagnostics",
-    `Diagnose authentication and fail-open capture health without exposing credentials.
+    `Diagnose capture configuration, authentication and failed uploads without exposing credentials.
 
-Reports the resolved API host and credential scopes, an optional live auth
+Reports local capture status, the resolved API host and credential scopes, an optional live auth
 probe, pending capture cache counts, safe locations, and actionable next steps.`,
     {
       probe: z.boolean().optional().default(true)
@@ -475,13 +517,14 @@ probe, pending capture cache counts, safe locations, and actionable next steps.`
     READ_ONLY_TOOL,
     async ({ probe }) => {
       try {
-        const text = await runMemoryDiagnostics({
+        const status = await checkCapture();
+        const report = await runMemoryDiagnostics({
           probe,
           createApi,
           clientId: process.env.MIDBRAIN_CLIENT || "generic",
           projectDir: configuredProjectDir(),
         });
-        return { content: [{ type: "text", text }] };
+        return { content: [{ type: "text", text: `Capture ${status.state}. ${status.message}\n\n${report}` }] };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return { content: [{ type: "text", text: `Diagnostics failed: ${msg}` }] };

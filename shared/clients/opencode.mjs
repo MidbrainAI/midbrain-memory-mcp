@@ -180,6 +180,11 @@ export class OpenCode extends BaseClient {
   get id() { return 'opencode'; }
   get displayName() { return 'OpenCode'; }
 
+  async captureIssue() {
+    const installed = [PLUGIN_FILE, BUNDLE_FILE].every((file) => existsSync(path.join(pluginsDir(), file)));
+    return installed ? null : 'The OpenCode capture plugin is missing. Run the MidBrain installer and restart OpenCode.';
+  }
+
   isInstalled() {
     const config = resolveConfig(configDir());
     return existsSync(config) || existsSync(configDir());
@@ -267,6 +272,7 @@ export class OpenCode extends BaseClient {
         : `  + MCP server added to ${configBasename}`
     );
     summary.push(...hostLines);
+    summary.push('  MidBrain loads your persona and profile and saves chat prompts and replies to the configured memory service.');
     summary.push('  -> Restart OpenCode to apply changes');
     return summary;
   }

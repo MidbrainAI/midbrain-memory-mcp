@@ -199,6 +199,15 @@ export class PrimeAgent extends BaseClient {
   get id() { return CLIENT_ID; }
   get displayName() { return 'Prime Agent'; }
 
+  async captureIssue() {
+    if (process.env.MIDBRAIN_PRIME_CAPTURE === '0') return 'Prime Agent capture is disabled by MIDBRAIN_PRIME_CAPTURE.';
+    if (!SKILL_FILES.every((file) => existsSync(path.join(primeSkillDir(), file))) ||
+        !existsSync(path.join(primeCaptureStateDir(), ENABLED_AT_FILE)) || !(await shimStatus(CLIENT_ID)).fresh) {
+      return 'The Prime Agent capture skill or shim is missing. Run the MidBrain installer and start a new Prime Agent session.';
+    }
+    return null;
+  }
+
   isInstalled() {
     return existsSync(primeAgentDir());
   }
@@ -235,6 +244,7 @@ export class PrimeAgent extends BaseClient {
     const lines = [
       mcpLine('~/.prime/agent/settings.json', mcp),
       `~/.prime/agent/skills/${SKILL_NAME}: capture skill ${skillChanged ? 'installed' : 'unchanged'}`,
+      'MidBrain reads new session log entries to save prompts, replies, and tool summaries to the configured memory service.',
       `~/.midbrain/bin/${CLIENT_ID}-hook: stable Prime Agent hook shim ${shim.written ? 'written' : 'unchanged'}`,
     ];
     if (mcp.written || skillChanged || shim.written) {

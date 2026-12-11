@@ -11,6 +11,7 @@
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer, loadServerInstructions } from "./mcp.mjs";
+import { captureBlocksSearch, inspectCaptureStatus } from "./shared/capture-status.mjs";
 import { PKG_VERSION, checkForUpdate, prepareCaptureClientMigration } from "./install.mjs";
 import { realpathSync } from "fs";
 import { fileURLToPath } from "url";
@@ -18,25 +19,47 @@ import { fileURLToPath } from "url";
 export { createServer };
 
 /**
- * Start the real MCP stdio path. Only the capture-label migration and the
- * Cursor persona/profile read (bounded by the API timeout) run before
- * readiness.
+ * Start the real MCP stdio path. Check capture before advertising recall.
  */
 export async function startMcpServer({
   serverFactory = createServer,
   transportFactory = () => new StdioServerTransport(),
   prepareCaptureClientMigrationFn = prepareCaptureClientMigration,
   loadServerInstructionsFn = loadServerInstructions,
+  inspectCaptureStatusFn = inspectCaptureStatus,
   checkForUpdateFn = checkForUpdate,
   prepareOptions,
   log = console.error,
 } = {}) {
-  const preparation = await prepareCaptureClientMigrationFn(prepareOptions);
-  const instructions = await loadServerInstructionsFn();
-  const server = serverFactory(PKG_VERSION, { instructions });
+  let preparation;
+  let captureUnavailable;
+  try {
+    preparation = await prepareCaptureClientMigrationFn(prepareOptions);
+  } catch (error) {
+    if (error.code !== 'NANOCLAW_CAPTURE_NOT_READY') throw error;
+    captureUnavailable = 'NanoClaw capture setup is incomplete. Check the MidBrain hooks and credentials for the selected group, then restart it.';
+  }
+  let captureStatus;
+  if (captureUnavailable) captureStatus = async () => ({ state: 'blocked', message: captureUnavailable });
+  else if (preparation?.otherNanoClawProvider) {
+    captureStatus = async () => {
+      const status = await inspectCaptureStatusFn(preparation.provider);
+      if (status.state !== 'unavailable') return status;
+      return { state: 'blocked', message: 'This NanoClaw group has no supported MidBrain capture adapter. Configure capture for the active provider and restart the group.' };
+    };
+  }
+  const capture = await (captureStatus || inspectCaptureStatusFn)();
+  const blocked = captureBlocksSearch(capture);
+  if (blocked) log(`[midbrain] ${capture.message} Memory search is paused.`);
+  const identity = await loadServerInstructionsFn();
+  const guidance = capture.state === 'unavailable' ? undefined :
+    'On the first user message, call capture_status before doing any memory lookup. If it reports capture blocked or unknown, tell the user in your first reply and continue without recall. The check is local and uses no credits.';
+  const instructions = [guidance, identity].filter(Boolean).join('\n\n') || undefined;
+  const server = serverFactory(PKG_VERSION, { instructions, ...(captureStatus && { captureStatus }) });
   const transport = transportFactory();
   await server.connect(transport);
   log(`MCP server running (midbrain-memory-mcp v${PKG_VERSION})`);
+  if (captureUnavailable) return;
   try {
     const update = checkForUpdateFn({ ...prepareOptions, preparation });
     if (update?.catch) update.catch(() => {});

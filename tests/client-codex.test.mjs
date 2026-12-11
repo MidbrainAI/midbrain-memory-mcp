@@ -228,10 +228,17 @@ describe("Codex.installGlobal", () => {
 
     const hooks = writtenHooks().hooks;
     expect(hooks.SessionStart[0].hooks[0].command).toBe(expectedHookCommand(PATHS.codexShim, "session"));
-    for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"]) {
+    const labels = {
+      SessionStart: "MidBrain loads your persona and profile",
+      UserPromptSubmit: "MidBrain saves your prompts",
+      PostToolUse: "MidBrain buffers tool activity for memory",
+      Stop: "MidBrain saves replies and tool summaries",
+    };
+    for (const [event, label] of Object.entries(labels)) {
       expect(hooks[event]).toHaveLength(1);
       const hook = hooks[event][0].hooks[0];
       expect(hook.type).toBe("command");
+      expect(hook.statusMessage).toBe(label);
       expect(hook.command).toContain(IS_WIN ? PATHS.codexShim.replace(/\\/g, "/") : PATHS.codexShim);
       expect(hook.command).not.toContain(process.execPath);
       expect(hook.command).not.toContain("node_modules");
@@ -431,6 +438,31 @@ describe("Codex hook freshness and repair", () => {
   const codex = new Codex();
   beforeEach(resetMocks);
 
+  it("requires both conversation hooks to be enabled and trusted", async () => {
+    readFileReturns({ [PATHS.codexShim]: buildShimBody("codex") });
+    statFor(PATHS.codexShim);
+    const user = {
+      eventName: "userPromptSubmit",
+      command: expectedHookCommand(PATHS.codexShim, "user"),
+      enabled: true,
+      trustStatus: "trusted",
+    };
+    const stop = {
+      eventName: "stop",
+      handler: { command: expectedHookCommand(PATHS.codexShim, "assistant") },
+      enabled: true,
+      trustStatus: "modified",
+    };
+    const check = () => codex.captureIssue(undefined, async () => [user, stop]);
+    await expect(check()).resolves.toMatch(/needs approval/);
+    stop.trustStatus = "trusted";
+    await expect(check()).resolves.toBeNull();
+    user.enabled = false;
+    await expect(check()).resolves.toMatch(/disabled/);
+    user.enabled = true;
+    await expect(codex.captureIssue(undefined, async () => [user])).resolves.toMatch(/missing/);
+  });
+
   function readHooksAsWritten() {
     const writeCall = fs.writeFile.mock.calls.find(([p]) => p === PATHS.codexHooks);
     expect(writeCall).toBeDefined();
@@ -541,10 +573,31 @@ describe("Codex hook freshness and repair", () => {
     expect(lines.join("\n")).toContain("stable Codex hook shim");
   });
 
+  it("keeps the existing declaration and slot when repairing a different event", async () => {
+    const userHooks = [
+      { hooks: [{ type: "command", command: expectedHookCommand(PATHS.codexShim, "user"), async: true }] },
+      { hooks: [{ type: "command", command: "/bin/echo foreign" }] },
+    ];
+    readFileReturns({ [PATHS.codexHooks]: JSON.stringify({ hooks: {
+      UserPromptSubmit: userHooks,
+      Stop: [{ hooks: [{ command: "node /old/plugins/codex/capture-assistant.mjs" }] }],
+    } }) });
+
+    await codex.repairHooks();
+
+    const { hooks } = readHooksAsWritten();
+    expect(hooks.UserPromptSubmit).toEqual(userHooks);
+    expect(hooks.Stop[0].hooks[0].command).toBe(expectedHookCommand(PATHS.codexShim, "assistant"));
+  });
+
   it("repairHooks is idempotent across mixed legacy, shim, package, and foreign hooks", async () => {
     existsFor(PATHS.codexHooks);
     const mixedHooks = {
       hooks: {
+        SessionStart: [{ hooks: [{
+          command: expectedHookCommand(PATHS.codexShim, "session"),
+          statusMessage: "Load my MidBrain profile",
+        }] }],
         UserPromptSubmit: [
           { hooks: [{ command: "/bin/echo foreign" }] },
           { hooks: [{ command: "node /old/plugins/codex/capture-user.mjs" }] },
@@ -572,11 +625,14 @@ describe("Codex hook freshness and repair", () => {
     await codex.repairHooks();
 
     const hooks = readHooksAsWritten().hooks;
+    expect(hooks.SessionStart[0].hooks[0].statusMessage).toBe("Load my MidBrain profile");
     expect(hooks.UserPromptSubmit).toHaveLength(2);
     expect(hooks.UserPromptSubmit[0].hooks[0].command).toBe("/bin/echo foreign");
     expect(hooks.UserPromptSubmit[1].hooks[0].command).toBe(expectedHookCommand(PATHS.codexShim, "user"));
+    expect(hooks.UserPromptSubmit[1].hooks[0]).not.toHaveProperty("statusMessage");
     expect(hooks.PostToolUse).toHaveLength(1);
     expect(hooks.PostToolUse[0].hooks[0].command).toBe(expectedHookCommand(PATHS.codexShim, "tool"));
+    expect(hooks.PostToolUse[0].hooks[0].statusMessage).toBe("MidBrain buffers tool activity for memory");
     expect(hooks.Stop).toHaveLength(1);
     expect(hooks.Stop[0].hooks[0].command).toBe(expectedHookCommand(PATHS.codexShim, "assistant"));
   });

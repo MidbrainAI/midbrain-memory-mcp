@@ -262,7 +262,7 @@ describe("Hermes.installGlobal", () => {
   });
 
   it("writes both capture hooks pointing at the stable shim", async () => {
-    await hermes.installGlobal();
+    const lines = await hermes.installGlobal();
     const cfg = lastConfigWrite();
     expect(cfg.hooks.pre_llm_call).toEqual([
       { command: expect.stringContaining(`${HERMES_SHIM_FILE}${IS_WIN ? '"' : "'"} user`), timeout: 30 },
@@ -271,6 +271,12 @@ describe("Hermes.installGlobal", () => {
       { command: expect.stringContaining(`${HERMES_SHIM_FILE}${IS_WIN ? '"' : "'"} assistant`), timeout: 30 },
     ]);
     expect(cfg.hooks.pre_llm_call[0].command).not.toContain(`${HERMES_SHIM_FILE}${IS_WIN ? '"' : "'"} hermes`);
+    expect(lastConfigRaw()).toContain("# MidBrain saves your prompt to memory");
+    expect(lastConfigRaw()).toContain("# MidBrain saves the model reply to memory");
+    expect(lines).toContain(`  pre_llm_call runs ${cfg.hooks.pre_llm_call[0].command}`);
+    expect(lines).toContain(`  post_llm_call runs ${cfg.hooks.post_llm_call[0].command}`);
+    expect(lines).toContain("    MidBrain saves your prompt to memory.");
+    expect(lines).toContain("    MidBrain saves the model reply to memory.");
   });
 
   it("installs the stable hook shim executable", async () => {
@@ -474,6 +480,27 @@ describe("Hermes.installProject", () => {
 describe("Hermes.isFresh / repairHooks", () => {
   const hermes = new Hermes();
   beforeEach(resetMocks);
+
+  it("checks the event and command in Hermes approval records", async () => {
+    await hermes.installGlobal();
+    const raw = lastConfigRaw();
+    const { hooks } = lastConfigWrite();
+    const allowlist = path.join(path.dirname(PATHS.hermesConfig), "shell-hooks-allowlist.json");
+    const files = { [PATHS.hermesConfig]: raw, [PATHS.hermesShim]: buildShimBody("hermes") };
+    const approvals = [{ event: "pre_llm_call", command: hooks.pre_llm_call[0].command }];
+    readFileReturns({ ...files, [allowlist]: JSON.stringify({ approvals }) });
+    statFor(PATHS.hermesShim);
+    await expect(hermes.captureIssue()).resolves.toMatch(/has not approved/);
+    approvals.push({ event: "post_llm_call", command: hooks.post_llm_call[0].command });
+    readFileReturns({ ...files, [allowlist]: JSON.stringify({ approvals }) });
+    await expect(hermes.captureIssue()).resolves.toBeNull();
+
+    readFileReturns({ ...files, [PATHS.hermesConfig]: `${raw}\nhooks_auto_accept: "yes"\n` });
+    await expect(hermes.captureIssue()).resolves.toBeNull();
+    vi.stubEnv("HERMES_SAFE_MODE", "true");
+    try { await expect(hermes.captureIssue()).resolves.toMatch(/safe mode disables/); }
+    finally { vi.unstubAllEnvs(); }
+  });
 
   it("fresh when no config exists", async () => {
     expect(await hermes.isFresh()).toBe(true);

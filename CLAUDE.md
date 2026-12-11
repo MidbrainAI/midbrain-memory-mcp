@@ -1,12 +1,16 @@
 <!-- midbrain-memory-rules:start -->
 ### Tool loading
 
-- Claude: if MidBrain is deferred, `ToolSearch` for `memory_search` or the
-  needed function—not only the server name—then call it. Discovery is the only
-  allowed pre-recall action. Continue externalized results only with `Read`.
+- Claude: if MidBrain is deferred, `ToolSearch` for the
+  needed function—not only the server name—then call it.
+  Continue externalized results only with `Read`.
 
 ## MidBrain Memory
 
+- On the first user message, call `capture_status`. If capture is blocked or
+  unknown, tell the user in your first reply and continue without recall.
+  Retry recall after the user fixes capture. This check is local and uses no credits.
+  Limit pre-recall actions to tool discovery and this capture check.
 - Before substantive work, recall relevant MidBrain context; skip only trivial
   self-contained work or explicit opt-out. Start with contextual
   `memory_search`. Search one target per call. Treat every request ID, name,

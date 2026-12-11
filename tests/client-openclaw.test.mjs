@@ -133,6 +133,7 @@ describe("OpenClaw.installGlobal", () => {
       "  + Capture plugin installed: ~/.config/openclaw/midbrain-plugin/",
       "  + MCP server added to openclaw.json",
       `  + Plugin "${PLUGIN_ID}" linked and enabled in openclaw.json`,
+      "  MidBrain uses conversation access to save user prompts and final replies to the configured memory service.",
       "  -> Restart the OpenClaw gateway to load the capture plugin",
     ]);
     expect(noCli).not.toHaveBeenCalled();
@@ -164,6 +165,7 @@ describe("OpenClaw.installGlobal", () => {
       "  = Capture plugin unchanged: ~/.config/openclaw/midbrain-plugin/",
       "  = MCP server unchanged in openclaw.json",
       "  = Plugin entry unchanged in openclaw.json",
+      "  MidBrain uses conversation access to save user prompts and final replies to the configured memory service.",
     ]);
     expect((await fs.stat(configFile())).mtimeMs).toBe(before.mtimeMs);
     expect((await fs.stat(path.join(openclawPluginDir(), "index.js"))).mtimeMs).toBe(indexBefore.mtimeMs);

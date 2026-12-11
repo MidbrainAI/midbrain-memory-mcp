@@ -24,6 +24,13 @@ Last reviewed: 2026-10-16 (v0.4.10, plus PR #98); NanoClaw rows 2026-11-25 (#104
 "PK injection" is the legacy procedural-knowledge injection. It is off unless
 `MIDBRAIN_ENABLE_PK_INJECTION=1` is set.
 
+All installer-managed clients run a local capture check at MCP startup and
+before memory searches. Codex and Hermes also check hook approval. Claude Code
+and NanoClaw check Claude settings and the capture shim. Cursor checks its hook
+entries and shim. OpenCode and OpenClaw check their capture plugins, and Prime
+Agent checks its capture skill and shim. These checks cover local setup and
+visible policy. Delivery to the memory API is separate.
+
 ## Rules and project setup
 
 | Client | Global rules file | `install --project` |

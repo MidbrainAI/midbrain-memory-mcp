@@ -31,13 +31,13 @@ import path from 'path';
 const CLIENT_ID = 'cursor';
 const HOOK_TIMEOUT_SEC = 10;
 const HOOKS_VERSION = 1;
-// Cursor event -> capture role passed to the stable shim.
+// Cursor's hook config has no display label. Explain the hooks at install time.
 const HOOK_EVENTS = {
-  beforeSubmitPrompt: 'user',
-  postToolUse: 'tool',
-  afterAgentResponse: 'assistant',
+  beforeSubmitPrompt: { role: 'user', label: 'MidBrain saves your prompts' },
+  postToolUse: { role: 'tool', label: 'MidBrain buffers tool activity for memory' },
+  afterAgentResponse: { role: 'assistant', label: 'MidBrain saves replies and tool summaries' },
   // Headless `agent -p` fires none of the above prompt/response hooks (#97).
-  sessionEnd: 'session-end',
+  sessionEnd: { role: 'session-end', label: 'MidBrain saves the last turn of a headless session' },
 };
 
 function cursorDir() { return path.join(home(), '.cursor'); }
@@ -103,7 +103,7 @@ function buildHookCommand(role) {
 // shim or a midbrain `hook cursor` invocation — never a substring match.
 function isMidbrainHook(hook) {
   const command = typeof hook?.command === 'string' ? hook.command : '';
-  if (Object.values(HOOK_EVENTS).some((role) => command === buildHookCommand(role))) return true;
+  if (Object.values(HOOK_EVENTS).some(({ role }) => command === buildHookCommand(role))) return true;
   return commandReferencesShim(command, CLIENT_ID) ||
     commandHasMidbrainInvocation(command, CLIENT_ID);
 }
@@ -119,7 +119,7 @@ function patchHooks(data, filePath) {
   }
   if (data.version === undefined) data.version = HOOKS_VERSION;
   data.hooks = data.hooks || {};
-  for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+  for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
     const current = data.hooks[event];
     if (current !== undefined && !Array.isArray(current)) {
       throw new Error(`Expected "hooks.${event}" to be an array in ${filePath}; not modifying it`);
@@ -133,6 +133,18 @@ function patchHooks(data, filePath) {
 export class Cursor extends BaseClient {
   get id() { return CLIENT_ID; }
   get displayName() { return 'Cursor'; }
+
+  async captureIssue() {
+    const data = await readConfigObject(hooksPath());
+    const has = (event) => data.hooks?.[event]?.some((hook) =>
+      hook.command === buildHookCommand(HOOK_EVENTS[event].role));
+    // Interactive turns use the prompt and response hooks. The session-end
+    // hook enables capture in headless mode, where those events do not fire.
+    if (!has('beforeSubmitPrompt') || !has('afterAgentResponse') || !has('sessionEnd')) {
+      return 'Cursor is missing MidBrain capture hooks. Run the MidBrain installer and reload Cursor.';
+    }
+    return (await shimStatus(CLIENT_ID)).fresh ? null : 'The Cursor capture shim is unavailable. Reinstall MidBrain and reload Cursor.';
+  }
 
   isInstalled() {
     return existsSync(mcpPath()) || existsSync(cursorDir());
@@ -169,6 +181,7 @@ export class Cursor extends BaseClient {
       mcpLine('~/.cursor/mcp.json', mcp),
       ...mcp.hostLines,
       `~/.cursor/hooks.json: MidBrain hooks ${hooksWritten ? 'written' : 'unchanged'}`,
+      ...Object.entries(HOOK_EVENTS).map(([event, { label }]) => `  ${event} — ${label}.`),
       `~/.midbrain/bin/cursor-hook: stable Cursor hook shim ${shim.written ? 'written' : 'unchanged'}`,
     ];
     if (mcp.written || hooksWritten || shim.written) {
@@ -209,7 +222,7 @@ export class Cursor extends BaseClient {
       const data = (await readJson(hooksPath())) || {};
       let hasMidbrainHook = false;
       let missingEvent = false;
-      for (const [event, role] of Object.entries(HOOK_EVENTS)) {
+      for (const [event, { role }] of Object.entries(HOOK_EVENTS)) {
         const entries = Array.isArray(data.hooks?.[event]) ? data.hooks[event] : [];
         const owned = entries.filter((hook) => isMidbrainHook(hook));
         if (owned.length === 0) { missingEvent = true; continue; }
