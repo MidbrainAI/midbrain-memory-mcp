@@ -687,7 +687,13 @@ only, and only once OpenClaw created it). Prime Agent uses
   `_npx` classification deliberately outranks tmp/CI: an npx-cache launch is
   the canonical install mode and still repairs.
 - Self-repair is cross-client by design: one startup may converge every
-  detected client, but changes only positively owned MidBrain state. Hook
+  detected client, but changes only positively owned MidBrain state. It
+  repairs an install that exists and never creates one: a client MidBrain was
+  never set up in reports `isFresh()` true (OpenCode: no plugin, no marker and
+  no enabled, non-dev local `midbrain-memory` MCP server in the global
+  config; NanoClaw: no `/add-midbrain` skill).
+  `tests/self-repair-never-installs.test.mjs` holds every registry client to
+  this. Hook
   ownership uses boundary-anchored matching on the slash-normalized command
   (no shell tokenizer): a command is ours only via the client's stable shim
   under `.midbrain/bin/<client>-hook` (basename-anchored, so

@@ -224,8 +224,8 @@ describe("NanoClaw skill install and repair", () => {
     await expect(nanoclaw.isFresh()).resolves.toBe(false);
   });
 
-  it("reports stale when the installed skill is missing", async () => {
-    await expect(nanoclaw.isFresh()).resolves.toBe(false);
+  it("reports fresh when the skill was never installed, so self-repair does not add it (#133)", async () => {
+    await expect(nanoclaw.isFresh()).resolves.toBe(true);
   });
 
   it("treats absent NanoClaw as fresh because there is nothing to repair", async () => {

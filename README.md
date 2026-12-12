@@ -517,10 +517,13 @@ removing only the hooks also removes the memory tools. To stop NanoClaw
 capture, remove MidBrain from the group: the `/add-midbrain` skill's "Removing
 MidBrain Memory" section has the steps.
 
-OpenCode's plugin files (`midbrain-memory.ts`, `midbrain-shared.mjs` and
-`.midbrain-repo-root` in `~/.config/opencode/plugins/`) are copied back whenever
-a MidBrain MCP server starts on this machine, from any client, while OpenCode is
-installed. To stop OpenCode capture, remove MidBrain from every client.
+OpenCode has no way to stop capture and keep search. Its plugin files
+(`midbrain-memory.ts`, `midbrain-shared.mjs` and `.midbrain-repo-root` in
+`~/.config/opencode/plugins/`) are copied back whenever a MidBrain MCP server
+starts on this machine, from any client, while one of them remains or the
+`midbrain-memory` entry in `~/.config/opencode/opencode.json` (or `.jsonc`) is
+enabled. To stop OpenCode capture, first remove that entry or set its
+`"enabled"` to `false`, then delete the three files.
 
 **Remove MidBrain.** For each client, also delete its `midbrain-memory` MCP
 entry (the files are listed in [MCP Config Examples](#mcp-config-examples);

@@ -329,11 +329,25 @@ export class OpenCode extends BaseClient {
    * Dev state is pinned in both directions (AC-14): a dev-flagged marker is
    * never judged stale, and a dev instance never judges canonical state stale
    * (it must not auto-propagate its checkout bytes).
+   * Never set up (no plugin, no marker, no enabled local MCP server in the
+   * global config) counts as fresh: self-repair fixes an install, it never
+   * creates one (#133). Every release copied PLUGIN_FILE, so an old install
+   * without a marker is still repaired, and so is one whose plugins dir was
+   * lost while its MCP server stayed. A config that cannot be read proves
+   * nothing, so self-repair leaves it alone. Only an enabled local entry
+   * counts: a disabled or remote one is the user's choice, and a --dev one
+   * must not get canonical bytes (AC-14).
    */
   async isFresh() {
     try {
       if (isDevInstance()) return true;
-      const markerPath = path.join(pluginsDir(), MARKER_FILE);
+      const pd = pluginsDir();
+      if (!existsSync(path.join(pd, PLUGIN_FILE)) && !existsSync(path.join(pd, MARKER_FILE))) {
+        const config = await readJson(resolveConfig(configDir())).catch(() => null);
+        const entry = config?.mcp?.[MCP_KEY];
+        return !(entry?.type === 'local' && entry.enabled !== false && entry.environment?.MIDBRAIN_DEV !== '1');
+      }
+      const markerPath = path.join(pd, MARKER_FILE);
       const raw = await fs.readFile(markerPath, 'utf8');
       if (isDevMarkerValue(raw)) return true;
       if (raw.trim() !== MARKER_VALUE) return false;
