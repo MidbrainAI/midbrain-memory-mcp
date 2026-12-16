@@ -130,8 +130,9 @@ export function createServer(version, { instructions, captureStatus } = {}) {
   async function searchBlocked() {
     const status = await checkCapture();
     if (!captureBlocksSearch(status)) return null;
+    const retry = status.state === "unknown" ? "" : " Retry after capture is enabled.";
     return { isError: true, content: [{ type: "text", text:
-      `MidBrain skipped this lookup before contacting the memory API. ${status.message} Tell the user and continue without recall. Retry after capture is enabled.`,
+      `MidBrain skipped this lookup before contacting the memory API. ${status.message} Tell the user and continue without recall.${retry}`,
     }] };
   }
 

@@ -1,4 +1,5 @@
 import { getClient } from './clients/registry.mjs';
+import { CodexHookCheckError } from './codex-hook-list.mjs';
 import { configuredProjectDir } from './project-dir.mjs';
 
 /** Local configuration and approval checks. Never calls the memory API. */
@@ -16,12 +17,17 @@ export async function inspectCaptureStatus(client = process.env.MIDBRAIN_CLIENT)
       state: 'configured',
       message: `${client.displayName} capture is configured. This check does not verify that a turn reached the memory service.`,
     };
-  } catch {
+  } catch (error) {
+    if (client.id === 'codex') {
+      const reason = error instanceof CodexHookCheckError ? ` ${error.message}` : '';
+      return {
+        state: 'unknown',
+        message: `MidBrain could not verify Codex hook approval.${reason} Try checking capture status again.`,
+      };
+    }
     return {
       state: 'unknown',
-      message: client.id === 'codex'
-        ? 'MidBrain could not verify Codex hook approval. Check Review hooks or /hooks and make sure the Codex CLI is available to the MCP server.'
-        : `MidBrain could not read the ${client.displayName} capture configuration. Check the client settings or rerun the installer.`,
+      message: `MidBrain could not read the ${client.displayName} capture configuration. Check the client settings or rerun the installer.`,
     };
   }
 }

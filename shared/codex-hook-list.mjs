@@ -3,6 +3,12 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
+// App-server startup can be slower than the hook listing itself on a cold machine.
+const CODEX_HOOK_CHECK_TIMEOUT_MS = 5000;
+
+/** Fixed diagnostics safe to report without exposing Codex configuration or stderr. */
+export class CodexHookCheckError extends Error {}
+
 function codexCommand() {
   const bundled = process.env.CODEX_APP_RUNTIME_CLI_PATH;
   if (bundled && path.isAbsolute(bundled) && existsSync(bundled)) return [bundled];
@@ -14,7 +20,7 @@ function codexCommand() {
     const npmEntry = path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
     if (existsSync(npmEntry)) return [process.execPath, npmEntry];
   }
-  throw new Error('Codex CLI unavailable');
+  throw new CodexHookCheckError('MidBrain could not find the Codex CLI.');
 }
 
 // Let Codex compute its own effective trust state. This opens no thread,
@@ -27,7 +33,9 @@ export function listCodexHooks(cwd) {
     });
     const output = createInterface({ input: child.stdout });
     let finished = false;
-    const timer = setTimeout(() => finish(new Error('Codex hook check timed out')), 2500);
+    const timer = setTimeout(() => {
+      finish(new CodexHookCheckError('The Codex hook check timed out.'));
+    }, CODEX_HOOK_CHECK_TIMEOUT_MS);
     function finish(error, hooks) {
       if (finished) return;
       finished = true;
@@ -47,10 +55,13 @@ export function listCodexHooks(cwd) {
       child.stdin.end();
       resolve(hooks);
     }
-    child.once('error', finish);
-    child.once('close', () => finish(new Error('Codex hook check exited early')));
-    child.stdin.on('error', finish);
-    output.on('error', finish);
+    function closedEarly() {
+      finish(new CodexHookCheckError('Codex closed before returning its hook list.'));
+    }
+    child.once('error', () => finish(new CodexHookCheckError('MidBrain could not start the Codex CLI.')));
+    child.once('close', closedEarly);
+    child.stdin.on('error', closedEarly);
+    output.on('error', closedEarly);
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
     output.on('line', (line) => {
       try {
@@ -63,8 +74,8 @@ export function listCodexHooks(cwd) {
           if (!Array.isArray(entry?.hooks) || entry.errors?.length) throw new Error('Codex hook list unavailable');
           finish(null, entry.hooks);
         }
-      } catch (error) {
-        finish(error);
+      } catch {
+        finish(new CodexHookCheckError('Codex did not return a usable hook list.'));
       }
     });
     send({ id: 1, method: 'initialize', params: {
