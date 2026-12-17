@@ -1,3 +1,11 @@
+## [0.5.4](https://github.com/MidbrainAI/midbrain-memory-mcp/compare/npm-v0.5.3...npm-v0.5.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* improve Codex hook approval checks ([5cde5bc](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/5cde5bcfc4c4b39b26eb1f6bdd8746ccf8f183c3))
+* report capture readiness before memory searches ([a92a78d](https://github.com/MidbrainAI/midbrain-memory-mcp/commit/a92a78d0aeb10afad6f50223db994cdc300c30c6))
+
 ## [0.5.3](https://github.com/MidbrainAI/midbrain-memory-mcp/compare/npm-v0.5.2...npm-v0.5.3) (2026-12-07)
 
 
